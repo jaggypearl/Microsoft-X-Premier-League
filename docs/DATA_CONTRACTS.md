@@ -1,8 +1,8 @@
 # Data Contracts
 
-Status: **implemented, schema version 1.0** for roster files, match events and complete match documents. The Pydantic models in `backend/app/models/` are the executable definition; this document explains them. If they disagree, the code describes current behaviour — please fix whichever is wrong and record it in `docs/DECISIONS.md`.
+Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus the **event validation** rules and error format (Phase 2A). The Pydantic models in `backend/app/models/` are the executable definition; this document explains them. If they disagree, the code describes current behaviour — please fix whichever is wrong and record it in `docs/DECISIONS.md`.
 
-Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Compatibility policy](#compatibility-policy)
+Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Compatibility policy](#compatibility-policy)
 
 ---
 
@@ -157,13 +157,108 @@ Models: `backend/app/models/match.py`. File: `data/generated/<match_id>.json` (o
 
 **Document-level checks** (run on every load): home ≠ away; no player in both squads; no player twice in a squad; `kickoff_team_id` is one of the teams; every event's `match_id` matches; `sequence_number` is exactly 1..N; event IDs unique; every `team_id` is home/away; every referenced player (envelope and details) is in one of the two match squads; goal events add up to `final_score`.
 
-**Stateful rules** (who is on the pitch at each moment, possession continuity, substitution integrity, running score) are guaranteed by the simulator and checked by `backend/tests/invariants.py`. They will move into the Phase 2 validator/state engine.
+These model-level checks stop at the **first** problem (right for loading a file). **Stateful rules** (who is on the pitch at each moment, possession continuity, substitution integrity, running score, lifecycle) and reports listing *every* problem are the job of the event validator — see [Event validation](#event-validation).
 
 ---
 
 ## JSON Lines stream
 
 `python -m app.simulator replay <file>` (or `simulate --stream`) writes **one event per line** to stdout, in `sequence_number` order, each line a complete `MatchEvent` exactly as in the match document (compact JSON). No metadata line is emitted; consumers needing lineups load the saved match file. Pacing (`--speed`): `0` instant, `1` real match time, `N` = N× faster; the wait between two events equals their clock difference ÷ speed, and the half-time interval is skipped.
+
+---
+
+## Event validation
+
+Code: `backend/app/validation/` (Phase 2A). Checks a match's events against the schema **and** the match rules, using the match metadata (teams, lineups, kickoff team, added time, substitution limit, final score). It does **not** change the event contract above; it enforces it.
+
+### Two modes, one rule set
+
+| Mode | Call | Use |
+|---|---|---|
+| Incremental | `v = EventValidator(metadata)`, then `v.validate_line(json_text)` or `v.validate_event(dict_or_MatchEvent)` per event, then `v.finish()` | live JSONL streams, future ingestion |
+| Full match | `validate_match_document(doc_or_dict_or_json_text)` / `validate_match_file(path)` | saved match files, tests |
+
+Full-match mode is literally a loop over `EventValidator`, so both modes report the same issues for the same input (tested). Events must be supplied in stream order. `validate_line` treats its input as JSON text; `validate_event` takes an already-decoded value (so a string there is a schema error, not JSON to decode again).
+
+### Results
+
+`validate_line` / `validate_event` return an `EventResult`: `accepted` (bool), `event` (the parsed `MatchEvent`, or `null` if it failed the schema), `issues` (list). `finish()` returns end-of-match issues. Full-match mode returns a `MatchValidationReport`: `match_id`, `events_checked`, `events_rejected`, `issues`, and `.valid`.
+
+Each issue (`ValidationIssue`, JSON-serialisable):
+
+| Field | Meaning |
+|---|---|
+| `kind` | `schema` (does not match the Pydantic contract) or `rule` (well-formed but impossible in this match) |
+| `code` | stable machine-readable code (table below) |
+| `message` | human explanation, naming the IDs/values involved |
+| `event_id`, `sequence_number`, `event_type` | the offending event; `null` when unknown (invalid JSON) or not about one event (end-of-match checks). For malformed events they are taken from the raw input when present. |
+| `position` | 1-based position in the input (stream line / list index), counting every submission including malformed ones |
+| `field` | dotted path of the field involved, e.g. `details.player_in_id`, `metadata.final_score`; `null` for whole-event problems |
+
+Example (rejected event, from `check --json`):
+
+```json
+{"kind": "rule", "code": "player_not_on_pitch", "message": "'pl_201658' was substituted off earlier",
+ "event_id": "sim_BOU_ARS_42_e0480", "sequence_number": 480, "event_type": "pass", "position": 480, "field": "player_id"}
+```
+
+### What happens when an event is rejected
+
+1. An event is **accepted only if it has no issues**. Accepted events update the validation context and should be passed downstream.
+2. A **rejected event never changes match facts** in the context (players on the pitch, substitutions, bookings, possession, score, clock, phase). Downstream components must not apply it either; log or quarantine it with its issues.
+3. A schema-valid rejected event still **counts as arrived**: its `sequence_number` and `event_id` are used up (a later event reusing them is a duplicate). Sequence numbers only move forward; after a gap the validator continues from the new number, so one missing event is reported once.
+4. Any rejected event (including malformed JSON) breaks "immediately follows" chains: a goal/save/yellow card arriving right after a rejected event is itself rejected.
+5. **Knock-on issues are expected.** Because rejected events are not applied, later events that depended on them can also fail (e.g. a rejected `halftime` marker means the match never reaches half time, so the whole second half is rejected). The first issue in a report is normally the root cause. Validation never "repairs" or reinterprets an event.
+6. Event IDs and sequence numbers are never reused; contract 1.0 has no correction/retraction mechanism.
+
+### Rule codes
+
+`schema` issues — found by Pydantic before any rule runs (see [Validation rules in the contract](#validation-rules-in-the-contract-rejected-at-parse-time)):
+
+| Code | When |
+|---|---|
+| `invalid_json` | the text is not valid JSON (stream line or whole document) |
+| `schema_violation` | missing/unknown field, wrong type, value out of range, unknown `event_type`, contract cross-field rule broken; also a bad document top level (`schema_version`, `event_schema_version`, unknown top-level key, `events` not a list) and invalid `metadata` (then events are not checked) |
+
+`rule` issues — the event is well-formed but impossible here:
+
+| Code | When |
+|---|---|
+| `match_id_mismatch` | `match_id` ≠ metadata `match_id` |
+| `duplicate_event_id` | `event_id` already used by an earlier event |
+| `sequence_not_increasing` | `sequence_number` ≤ the previous one (duplicate or out-of-order delivery) |
+| `sequence_gap` | `sequence_number` skips ahead (events missing, or malformed lines in between) |
+| `unknown_team` | `team_id` / `details.losing_team_id` is neither home nor away |
+| `unknown_player` | a referenced player (envelope or details) is in neither match squad |
+| `player_wrong_team` | acting player, pass recipient, assister, scorer or substitution players not of the event's team; tackled/fouled/blocking player or `save.shooter_id` not an opponent |
+| `pass_to_self` | completed pass with `recipient_id` = passer |
+| `unknown_related_event` | `possession_change.related_event_id` is not an earlier accepted event |
+| `event_not_allowed_in_phase` | event type impossible at this stage: only `kickoff` before kickoff; in-play events + `halftime` in the first half; only `substitution`/`second_half_kickoff` in the interval; in-play events + `full_time` in the second half; nothing after full time |
+| `wrong_period` | `period` is 1 after half time or 2 before it |
+| `clock_backwards` | `(period, minute, second)` earlier than the previous accepted event |
+| `period_marker_clock` | `kickoff` not at 0:00; `second_half_kickoff` not at 45:00; `halftime`/`full_time` before 45/90 minutes + metadata added time |
+| `added_time_mismatch` | `halftime`/`full_time` `added_time_minutes` ≠ metadata `added_time` |
+| `wrong_kickoff_team` | first-half kickoff not by `metadata.kickoff_team_id`, or second half kicked off by the same team |
+| `player_not_on_pitch` | a referenced player is an unused substitute or was substituted off |
+| `substitution_player_out_not_on_pitch` | player going off is not currently on the pitch |
+| `substitution_player_in_unavailable` | player coming on is not an unused substitute of that team (already on, already used, or subbed off) |
+| `substitution_limit_exceeded` | team already made `metadata.simulation.max_substitutions` changes |
+| `save_by_non_goalkeeper` | `save` by a player whose lineup position is not GK |
+| `possession_mismatch` | `pass`/`shot`/`goal` by the team without the ball; `tackle`/`foul`/`save` by the team with it; `possession_change.losing_team_id` did not have the ball |
+| `ball_holder_mismatch` | after an accepted completed pass, the next `pass`/`shot` is not by the recipient |
+| `shot_followup_missing` | a shot with outcome `goal`/`saved` is not immediately followed by its `goal`/`save` |
+| `shot_reference_invalid` | `goal`/`save` does not immediately follow the referenced shot with the matching outcome; scorer ≠ shooter; `save.shooter_id` ≠ shooter |
+| `second_yellow_card` | player already booked (second yellows/red cards are not in contract 1.0) |
+| `card_without_foul` | yellow card not immediately after its `related_event_id` foul, or booked player ≠ fouler |
+| `score_mismatch` | `goal.score_after` ≠ running score + this goal; `halftime`/`full_time` `score` ≠ running score of accepted goals |
+| `match_incomplete` | *(end of match, from `finish()`)* no accepted `full_time` event |
+| `final_score_mismatch` | *(end of match)* `metadata.final_score` ≠ accepted goal events |
+
+A test fails if a code exists in `ISSUE_CODES` but is missing from this table.
+
+### Context kept between events (minimum needed)
+
+Lookups from metadata (player → team, player → position); players on the pitch and unused substitutes per team; substituted-off players; substitutions made per team; booked players; goals per team; match phase (`not_started` → `first_half` → `half_time` → `second_half` → `finished`); team in possession; clock of the last accepted event; IDs of accepted events; the immediately preceding event if it was accepted; last sequence number and all seen event IDs. No statistics, timeline or derived metrics — that is the Match State Engine (Phase 2B).
 
 ---
 

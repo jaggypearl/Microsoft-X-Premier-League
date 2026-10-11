@@ -72,3 +72,30 @@ Append new decisions at the bottom. Format: context, decision, alternatives, rat
 - **Decision:** the stdout stream contains only `MatchEvent` lines (no metadata header); the complete match file holds metadata. Pacing via `--speed` (0 instant, 1 real time, N×).
 - **Alternatives:** a first metadata line with a record-type wrapper (deferred; adds a second record shape).
 - **Reconsider when:** Phase 2/7 consumers need lineups from the stream alone.
+
+## D-012 · 2026-10-11 · Validation is its own package; one rule set for both modes
+
+- **Context:** Phase 2A needs production validation of events, both for complete match files and for live streams, reusing Phase 1 rules that lived in a test helper.
+- **Decision:** new package `backend/app/validation/` that depends only on `app.models`. `EventValidator` validates one event at a time against a small `ValidationContext`; full-match validation (`validate_match_document`) is a loop over `EventValidator` plus document-level checks. Rules are plain functions in `rules.py` that read the context and return violations; only the validator changes the context.
+- **Alternatives:** separate implementations for each mode (rejected: they would drift); putting the rules inside the Pydantic `MatchDocument` validator (rejected: Pydantic stops at the first error and cannot validate a stream one event at a time); building the full Match State Engine now (rejected: out of scope for 2A).
+- **Trade-off:** the validation context overlaps a little with what the Phase 2B state engine will track (players on pitch, score). Accepted to keep 2A independent; 2B may reuse the context or replace it.
+- **Reconsider when:** the state engine exists and the duplication becomes a maintenance problem.
+
+## D-013 · 2026-10-11 · Strict rejection policy
+
+- **Decision:** an event is accepted only with zero issues. Rejected events never change match facts (players, score, possession, clock, phase), but schema-valid ones still use up their `event_id` and `sequence_number`. Sequence numbers only move forward; after a gap the validator continues from the new number. Any rejected event breaks "must immediately follow" chains.
+- **Alternatives:** apply invalid events anyway on a best-effort basis (rejected: the validator's view would include facts we know are wrong, and the downstream state engine could not safely do the same); stop at the first rejected event (rejected: full-match mode must report all issues).
+- **Trade-off:** one bad event can cause knock-on issues later (e.g. a rejected `halftime` marker rejects the whole second half). Reports list the root cause first; nothing is silently repaired.
+- **Reconsider when:** a real feed with corrections/retractions or at-least-once delivery is integrated (Phase 2B idempotency).
+
+## D-014 · 2026-10-11 · Keep `MatchDocument`'s fail-fast checks; retire the test-only oracle
+
+- **Decision:** `MatchDocument` keeps its existing cross-event checks (match ID, sequence 1..N, unique IDs, known teams/players, final score), because `load_match` and the simulator rely on them to refuse a broken file immediately. The validator re-checks these with structured, all-issues reporting. `tests/invariants.py::check_match` now just calls the validator, so the stateful rules have one implementation. `models/match.py` gained `PLAYER_REFERENCE_FIELDS`/`player_references()` so both layers share the list of player-ID fields.
+- **Rationale:** no change to Phase 1 behaviour or the event contract. A fuzz comparison (3,000 random corruptions) found no violation that the old oracle caught and the validator missed.
+- **Reconsider when:** the overlap causes the two to disagree; then make `MatchDocument` call the validator's structural checks.
+
+## D-015 · 2026-10-11 · Issue format: `kind` + stable `code`
+
+- **Decision:** every issue has `kind` (`schema` or `rule`), a stable snake_case `code` from `ISSUE_CODES`, a human `message`, and where available `event_id`, `sequence_number`, `event_type`, `position` and `field` (dotted path). Codes are documented in DATA_CONTRACTS.md; a test fails if one is undocumented.
+- **Rationale:** downstream code and tests can react to specific problems without parsing English; humans still get actionable messages. Pydantic errors are mapped to one `schema_violation` per error with the field path.
+

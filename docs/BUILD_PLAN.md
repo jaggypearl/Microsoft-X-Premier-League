@@ -6,7 +6,8 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 |---|---|---|
 | 0 | Repo setup and project documentation | ✅ (AGENTS.md, README, docs/*, pyproject, .gitignore) |
 | 1 | Synthetic Match Simulator V1 + real 2026/27 rosters + event contract | ✅ 2026-10-10 |
-| 2 | Event ingestion + validation + Match State Engine | ⬜ |
+| 2A | Production event validation (schema + match rules, full-match and incremental) | ✅ 2026-10-11 |
+| 2B | Event ingestion + Match State Engine | ⬜ |
 | 3 | Basic analytics + meaningful-event triggers | ⬜ |
 | 4 | Local end-to-end slice | ⬜ |
 | 5 | LLM-backed insight generation + verification | ⬜ |
@@ -29,12 +30,26 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 - [x] pytest suite (51 tests) passing
 - [x] README runbook and V1 limitations
 
+## Phase 2A acceptance checklist
+
+- [x] Reusable validator package `backend/app/validation/` that accepts match metadata + events in order
+- [x] Schema errors (`kind: schema`) distinguished from match-rule violations (`kind: rule`)
+- [x] Structured issues: code, message, event ID, sequence number, event type, position, field
+- [x] Checks: schema; match/team/player IDs; sequence numbers and duplicates; clock order; lifecycle and periods; active players; substitution eligibility and limit; possession; shot → goal/save links; cards; running and final score
+- [x] Full-match mode (all issues) and incremental mode (one event at a time, minimal context), sharing one rule set
+- [x] Documented rejection policy (rejected events never change match facts)
+- [x] Phase 1 oracle (`tests/invariants.py`) now delegates to the production validator; fuzz comparison against the old oracle found no missed violations
+- [x] CLI: `python -m app.validation check | stream`
+- [x] pytest suite (98 tests) passing; event contract unchanged
+
 ## Known open items carried forward
 
 - Five registered senior players lack a verified position; eight "(Loan)" players are not selectable (see DATA_CONTRACTS.md "Known gaps").
 - PL data API is undocumented; `fetch_sources` may need updating if it changes.
 - V1 rule simplifications (no reds, penalties, corners, offsides, own goals) — see README.
+- Validator limitations: the PL "3 in-play substitution windows" rule is not checked (only the total limit); coordinates are only range-checked; knock-on issues after a rejected event are reported rather than suppressed; no correction/retraction mechanism for events.
+- The project `.venv` had no packages installed when Phase 2A was done; tests were run with the global Python 3.14 install (pydantic 2.13, pytest 9.1). Run `pip install -e ".[dev]"` inside the venv to use it.
 
 ## Recommended next task (not started)
 
-**Phase 2 — Event ingestion, validation and Match State Engine:** consume the JSONL stream (or match file) event by event, validate each event against the contract plus stateful rules (moving the logic now in `backend/tests/invariants.py` into an application validator with actionable errors), and deterministically build the authoritative scoreboard, clock/period, active players, substitutions, cards and timeline. Exit criterion: replaying any simulated match yields the same score, lineups and timeline as the match metadata.
+**Phase 2B — Event ingestion + Match State Engine:** consume the JSONL stream (or match file) event by event through `EventValidator`, pass only accepted events to a new state engine, and deterministically build the authoritative scoreboard, clock/period, active players, substitutions, cards and timeline. Decide how rejected events are surfaced (log/quarantine) and whether duplicate deliveries should be ignored idempotently. Exit criterion: replaying any simulated match yields the same score, lineups and timeline as the match metadata.

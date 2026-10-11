@@ -5,9 +5,10 @@ A complete match file (``data/generated/<match_id>.json``) is a
 roster version, final score) plus the ordered ``events`` list.
 
 The model-level checks here are *contract* checks that only need the document
-itself: identifiers, ordering, references and score agreement. Stateful
-football rules (who is on the pitch at a given moment, etc.) are exercised by
-the tests and will later belong to the Phase 2 validation/state engine.
+itself: identifiers, ordering, references and score agreement. They fail fast
+on the first problem, which is what loading a file needs. Stateful football
+rules (who is on the pitch at a given moment, etc.) and full error reports
+live in the validation layer, ``app.validation``.
 """
 
 from __future__ import annotations
@@ -143,22 +144,33 @@ class MatchDocument(StrictModel):
         return self
 
 
+# Every field inside ``details`` that holds a player ID (across all event types).
+PLAYER_REFERENCE_FIELDS: tuple[str, ...] = (
+    "recipient_id",
+    "tackled_player_id",
+    "fouled_player_id",
+    "blocked_by_player_id",
+    "shooter_id",
+    "scorer_id",
+    "assist_player_id",
+    "player_in_id",
+    "player_out_id",
+)
+
+
+def player_references(event) -> list[tuple[str, str]]:
+    """Every player an event mentions, as ``(field path, player_id)`` pairs.
+
+    Example: ``[("player_id", "pl_1"), ("details.recipient_id", "pl_2")]``.
+    """
+    references = [("player_id", event.player_id)] if event.player_id else []
+    for field_name in PLAYER_REFERENCE_FIELDS:
+        value = getattr(event.details, field_name, None)
+        if value:
+            references.append((f"details.{field_name}", value))
+    return references
+
+
 def referenced_player_ids(event) -> list[str]:
     """Every player ID an event mentions (envelope and details)."""
-    ids = [event.player_id] if event.player_id else []
-    details = event.details
-    for field_name in (
-        "recipient_id",
-        "tackled_player_id",
-        "fouled_player_id",
-        "blocked_by_player_id",
-        "shooter_id",
-        "scorer_id",
-        "assist_player_id",
-        "player_in_id",
-        "player_out_id",
-    ):
-        value = getattr(details, field_name, None)
-        if value:
-            ids.append(value)
-    return ids
+    return [player_id for _, player_id in player_references(event)]
