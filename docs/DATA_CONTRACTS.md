@@ -1,0 +1,174 @@
+# Data Contracts
+
+Status: **implemented, schema version 1.0** for roster files, match events and complete match documents. The Pydantic models in `backend/app/models/` are the executable definition; this document explains them. If they disagree, the code describes current behaviour — please fix whichever is wrong and record it in `docs/DECISIONS.md`.
+
+Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Compatibility policy](#compatibility-policy)
+
+---
+
+## General conventions
+
+- Encoding: UTF-8 JSON. Unknown fields are **rejected** (`extra="forbid"`) to catch contract drift.
+- `null` vs absent: every field in an envelope is always present. `null` means "not applicable / not known"; values are never invented to fill a gap.
+- IDs:
+  - `team_id`: official Premier League three-letter abbreviation, e.g. `ARS`, `BHA`, `NFO`.
+  - `player_id`: `pl_<Premier League player ID>`, e.g. `pl_154561`. Stable across clubs and seasons because it comes from the PL data platform.
+  - `match_id`: `sim_<HOME>_<AWAY>_<seed>` unless overridden, e.g. `sim_BOU_ARS_42`. The same seed + teams reproduce the same match, so they intentionally share the ID.
+  - `event_id`: `<match_id>_e<sequence, 4 digits>`, e.g. `sim_BOU_ARS_42_e0566`.
+
+---
+
+## Roster files
+
+Location: `data/teams/<club_slug>.json` (20 files) plus `data/teams/manifest.json`. Models: `backend/app/models/roster.py`.
+
+### Sources (retrieved 2026-10-10, snapshots in `data/sources/premier_league_2026_27/`)
+
+| Source | Used for |
+|---|---|
+| [PL: See all the 2026/27 Premier League squad lists](https://www.premierleague.com/en/news/4706139/see-all-the-202627-premier-league-squad-lists) (3 Sep 2026) | Who is registered (25-man squad / Under-21 list), legal name, home-grown flag, "(Loan)" annotation |
+| [PL: All 20 clubs' squad numbers for 2026/27](https://www.premierleague.com/en/news/4725682/all-20-premier-league-clubs-squad-numbers-for-202627-season) (22 Sep 2026) | Verified shirt numbers |
+| Premier League data API (backs [premierleague.com/en/players](https://www.premierleague.com/en/players) and club squad pages): `…/api/v1/competitions/8/seasons/2026/teams`, `…/api/v2/…/teams/{id}/squad`, `…/api/v1/…/seasons/2026/players` | Club list/IDs, player **positions**, PL player IDs, display names |
+
+The API is official but undocumented and unauthenticated; it may change without notice. All data is first-party Premier League — no secondary source was needed.
+
+### How players were included (see `backend/app/rosters/build.py`)
+
+1. Each API player is matched to an official squad-list entry by name (accent-insensitive token matching, strictest pass first; a match is accepted only if exactly one entry qualifies). Two ambiguous cases are resolved in `manual_overrides.json`, each with cited evidence.
+2. **25-man squad players** are included when a verified position exists.
+3. **Under-21 players** are included only when *first-team relevant*: listed by the club squad endpoint **or** given a number in the squad-numbers article.
+4. Shirt number comes from the numbers article when available (`shirt_number_source: "squad_numbers_article"`), otherwise from the PL API (`"pl_api"`), otherwise `null`.
+5. Everything not included is listed in the file's `excluded` array with a reason.
+
+Result: **591 players** (456 from 25-man squads, 135 first-team-relevant Under-21s), all traceable to an official squad list and a PL player ID.
+
+### Known gaps (not fabricated — excluded or flagged)
+
+- Five 25-man-squad players have **no record in any PL API endpoint**, so no verified position: Fraser Barnsley (EVE), Michael Allen and Terrell Works (FUL), Isaac Mabaya (LIV), Jacob Knightbridge (TOT). They are in `excluded`.
+- Eight players marked **"(Loan)"** on the official squad list are kept but `available_for_selection: false`, because the article never defines the annotation and we cannot tell whether they are currently at the club: Ethan Nwaneri (ARS), Triston Rowe and Bradley Burrowes (AVL), Amario Cozier-Duberry and James Beadle (BHA), Morato and Zach Abbott (NFO), Mikey Moore (TOT).
+- Two included players have no verified shirt number (`null`): James Beadle (BHA), Mateo Joseph (LEE). 34 numbers come from the PL API rather than the article.
+- 13 players listed by the API club squad endpoint are **not** on the official squad lists (e.g. Richarlison at TOT) and are excluded.
+- Around 980 other registered Under-21 players are excluded as not first-team relevant or lacking a position.
+
+### `TeamRoster` (one club file)
+
+| Field | Type | Notes |
+|---|---|---|
+| `schema_version` | `"1.0"` | |
+| `roster_version` | string | `2026-27.<retrieval date>`, e.g. `2026-27.2026-10-10`; also in `manifest.json` |
+| `season` | string | `"2026/27"` |
+| `club` | object | `team_id`, `name`, `short_name`, `file_slug`, `pl_team_id`, `stadium`, `city` |
+| `players` | `Player[]` | see below |
+| `excluded` | object[] | `name`, `source`, `reason` |
+| `sources` | object[] | `title`, `url`, `retrieved_at`, `used_for` |
+
+`Player`: `player_id`, `pl_player_id`, `team_id`, `display_name` (e.g. "Gabriel Magalhães"), `full_name` (legal, first-last), `registered_name` (exactly as on the squad list), `shirt_number` (1–99 or null), `shirt_number_source`, `position` (`GK`/`DEF`/`MID`/`FWD`, mapped from the PL API's Goalkeeper/Defender/Midfielder/Forward), `position_source` (`pl_api`), `registration` (`squad_25` or `u21`), `home_grown`, `on_loan_at_club` (PL API flag: on loan *at* this club), `available_for_selection`, `notes`.
+
+### Roster invariants (checked by `python -m app.rosters.verify` and the tests)
+
+Exactly 20 unique clubs matching the expected list; manifest and files agree; player IDs unique across all clubs; every player's `team_id` equals the club; no placeholder-looking names; every `registered_name` appears in the official squad-list snapshot and every `pl_player_id` in the API snapshot; shirt numbers unique within a club; each club can field at least one supported formation with ≥14 selectable players.
+
+---
+
+## Match events
+
+Models: `backend/app/models/events.py`. One event = common envelope + typed `details` chosen by `event_type`.
+
+### Envelope
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | `"1.0"` | |
+| `event_id` | string | unique within the match |
+| `match_id` | string | |
+| `sequence_number` | int ≥ 1 | **authoritative order**; contiguous 1..N |
+| `period` | 1 or 2 | |
+| `minute`, `second` | int | elapsed match clock (see below) |
+| `event_type` | string | one of the 13 types below |
+| `team_id` | string or null | acting team (null only where stated) |
+| `player_id` | string or null | acting player (null only where stated) |
+| `coordinates` | `{x, y}` or null | event location (see pitch convention) |
+| `details` | object | event-specific, typed |
+
+**Clock vs order.** `minute`/`second` are elapsed match time: period 1 starts at 0:00, period 2 at 45:00. First-half added time stays in period 1 (e.g. "45+2" is `period: 1, minute: 47`). Several events can share a clock time (e.g. a goal and two later substitutions); `sequence_number` breaks ties. Ordering invariant: `(period, minute, second)` never decreases in sequence order. Display minute (football convention) = `minute + 1`.
+
+**Pitch convention.** `x` and `y` are 0–100. Coordinates are in the frame of the event's `team_id`: `x = 0` is that team's own goal line, `x = 100` the opponent's goal line, `y = 50` is the middle of the pitch width. Because each team's frame always attacks towards x=100, no half-time direction switch is needed; to place an event in the opponent's frame use `(100 − x, 100 − y)`. Units are percentages of pitch length/width, not metres.
+
+### Event types and details
+
+| `event_type` | team / player | `details` |
+|---|---|---|
+| `kickoff` | team kicking off / taker | `{}` |
+| `second_half_kickoff` | team kicking off / taker | `{}` |
+| `pass` | passer's team / passer | `outcome` (`complete`/`incomplete`), `recipient_id` (teammate; **null when incomplete**), `end_coordinates` |
+| `possession_change` | **gaining** team / player now on the ball | `gaining_team_id` (= `team_id`), `losing_team_id`, `cause`, `related_event_id` |
+| `tackle` | tackler's team / tackler | `tackled_player_id`, `outcome` (`won`/`lost`) |
+| `foul` | offender's team / offender | `fouled_player_id` |
+| `shot` | shooter's team / shooter; `coordinates` required | `outcome` (`goal`/`saved`/`missed`/`blocked`), `on_target`, `blocked_by_player_id` |
+| `save` | goalkeeper's team / goalkeeper | `shot_event_id`, `shooter_id`, `result` (`caught`/`parried`) |
+| `goal` | scoring team / scorer | `shot_event_id`, `scorer_id` (= `player_id`), `assist_player_id` (or null), `scoring_team_id` (= `team_id`), `score_after` `{home, away}` |
+| `yellow_card` | booked player's team / player | `card_type` (`yellow`), `reason` (`foul`), `related_event_id` (the foul) |
+| `substitution` | team / **null** | `player_in_id`, `player_out_id` |
+| `halftime` | **null / null** | `score`, `added_time_minutes` |
+| `full_time` | **null / null** | `score` (final), `added_time_minutes` |
+
+`possession_change.cause`: `interception`, `out_of_play` (throw-in), `tackle`, `goalkeeper_save`, `goal_kick`, `loose_ball` (after a block or parry), `kickoff_after_goal`.
+
+**Shots.** Each attempt produces exactly **one** `shot` event. "Shot on target" is `details.on_target = true` (true exactly for `goal` and `saved`) rather than a separate event type, so shots can never be double-counted. A `goal` or `save` event always *immediately follows* its shot and references it via `shot_event_id`.
+
+### Validation rules in the contract (rejected at parse time)
+
+Unknown event types/fields; coordinates outside 0–100; `second` ≥ 60; period 2 with `minute < 45`; missing `team_id`/`player_id` where required, or present where it must be null; complete pass without recipient (or incomplete pass with one); shot without coordinates, `on_target` inconsistent with `outcome`, `blocked_by_player_id` on a non-blocked shot; goal where `scorer_id ≠ player_id`, `scoring_team_id ≠ team_id`, or the scorer assists themselves; possession change where `gaining_team_id ≠ team_id`; substitution with the same player in and out.
+
+### Example (from `sim_BOU_ARS_42`)
+
+```json
+{"schema_version":"1.0","event_id":"sim_BOU_ARS_42_e0567","match_id":"sim_BOU_ARS_42","sequence_number":567,"period":2,"minute":56,"second":44,"team_id":"BOU","player_id":"pl_155408","coordinates":{"x":95.0,"y":27.2},"event_type":"goal","details":{"shot_event_id":"sim_BOU_ARS_42_e0566","scorer_id":"pl_155408","assist_player_id":"pl_200785","scoring_team_id":"BOU","score_after":{"home":1,"away":0}}}
+```
+
+---
+
+## Complete match document
+
+Models: `backend/app/models/match.py`. File: `data/generated/<match_id>.json` (or `--output`).
+
+```text
+{
+  "schema_version": "1.0",
+  "event_schema_version": "1.0",
+  "metadata": {
+    "match_id", "season", "competition",
+    "data_origin": "synthetic", "disclaimer",
+    "roster_version",
+    "home_team": TeamSheet, "away_team": TeamSheet,
+    "kickoff_team_id",
+    "simulation": { "seed", "simulator_version", "home_advantage", "team_styles",
+                    "max_substitutions", "team_selection": "random" | "manual" },
+    "added_time": { "first_half_minutes", "second_half_minutes" },
+    "final_score": { "home", "away" }
+  },
+  "events": [ MatchEvent, ... ]   // sequence order
+}
+```
+
+`TeamSheet`: `team_id`, `name`, `short_name`, `formation` (`4-3-3` or `4-2-3-1`), `starting_xi` (exactly 11 `LineupPlayer`, exactly one GK), `bench` (≤ 9). `LineupPlayer`: `player_id`, `display_name`, `shirt_number`, `position`.
+
+`team_styles` holds only invented multipliers (`attack`, `defence`, `passing`, each 0.5–1.5, neutral 1.0) for the two clubs, if any were supplied.
+
+**Document-level checks** (run on every load): home ≠ away; no player in both squads; no player twice in a squad; `kickoff_team_id` is one of the teams; every event's `match_id` matches; `sequence_number` is exactly 1..N; event IDs unique; every `team_id` is home/away; every referenced player (envelope and details) is in one of the two match squads; goal events add up to `final_score`.
+
+**Stateful rules** (who is on the pitch at each moment, possession continuity, substitution integrity, running score) are guaranteed by the simulator and checked by `backend/tests/invariants.py`. They will move into the Phase 2 validator/state engine.
+
+---
+
+## JSON Lines stream
+
+`python -m app.simulator replay <file>` (or `simulate --stream`) writes **one event per line** to stdout, in `sequence_number` order, each line a complete `MatchEvent` exactly as in the match document (compact JSON). No metadata line is emitted; consumers needing lineups load the saved match file. Pacing (`--speed`): `0` instant, `1` real match time, `N` = N× faster; the wait between two events equals their clock difference ÷ speed, and the half-time interval is skipped.
+
+---
+
+## Compatibility policy
+
+- `schema_version` is bumped on any change. Adding an optional field or a new event type = minor (`1.1`); removing/renaming fields or changing meaning = major (`2.0`) and needs human approval (AGENTS.md §11).
+- Consumers should reject unknown major versions rather than guessing.
+- Any new field must be added to the Pydantic model, the tests and this document in the same change.

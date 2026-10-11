@@ -1,0 +1,19 @@
+{
+  "_comment": "Documented exceptions where automatic name matching between the PL API and the official squad lists is ambiguous. Every entry must cite evidence from the saved official sources. Read by app.rosters.build.",
+  "matches": {
+    "BOU": [
+      {
+        "pl_player_id": "494928",
+        "registered_name": "Sanchez Velasco, Juan Luis",
+        "evidence": "PL API club squad lists 'Juanlu Sánchez' (#24). The squad numbers article lists '24 Juanlu Sanchez' for AFC Bournemouth. The 25-man squad list has 'Sanchez Velasco, Juan Luis'. Automatic surname matching was ambiguous only because the U21 list also contains 'Jimenez Sanchez, Alejandro'."
+      }
+    ],
+    "IPS": [
+      {
+        "pl_player_id": "231899",
+        "registered_name": "Taylor, Jack Henry",
+        "evidence": "PL API club squad lists 'Jack Taylor' (#14, born 1998-06-23, so not an Under-21 player). The squad numbers article lists '14 Jack Taylor' for Ipswich Town. The 25-man squad list has 'Taylor, Jack Henry'. Automatic matching was ambiguous only because the U21 list also contains 'Taylor, Thomas Jack'."
+      }
+    ]
+  }
+}

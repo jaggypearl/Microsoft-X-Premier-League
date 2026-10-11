@@ -1,0 +1,931 @@
+{
+  "schema_version": "1.0",
+  "roster_version": "2026-27.2026-10-10",
+  "season": "2026/27",
+  "club": {
+    "team_id": "BHA",
+    "name": "Brighton & Hove Albion",
+    "short_name": "Brighton",
+    "file_slug": "brighton_and_hove_albion",
+    "pl_team_id": "36",
+    "stadium": "American Express Stadium",
+    "city": "Falmer"
+  },
+  "players": [
+    {
+      "player_id": "pl_489639",
+      "pl_player_id": "489639",
+      "team_id": "BHA",
+      "display_name": "Bart Verbruggen",
+      "full_name": "Bart Verbruggen",
+      "registered_name": "Verbruggen, Bart",
+      "shirt_number": 1,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "GK",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_512123",
+      "pl_player_id": "512123",
+      "team_id": "BHA",
+      "display_name": "Jaouen Hadjam",
+      "full_name": "Jaouen Djimmy Hadjam",
+      "registered_name": "Hadjam, Jaouen Djimmy",
+      "shirt_number": 3,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "DEF",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_222694",
+      "pl_player_id": "222694",
+      "team_id": "BHA",
+      "display_name": "Pascal Struijk",
+      "full_name": "Pascal Augustus Struijk",
+      "registered_name": "Struijk, Pascal Augustus",
+      "shirt_number": 4,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "DEF",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_83299",
+      "pl_player_id": "83299",
+      "team_id": "BHA",
+      "display_name": "Lewis Dunk",
+      "full_name": "Lewis Carl Dunk",
+      "registered_name": "Dunk, Lewis Carl",
+      "shirt_number": 5,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "DEF",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_451340",
+      "pl_player_id": "451340",
+      "team_id": "BHA",
+      "display_name": "Kaoru Mitoma",
+      "full_name": "Kaoru Mitoma",
+      "registered_name": "Mitoma, Kaoru",
+      "shirt_number": 7,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_532529",
+      "pl_player_id": "532529",
+      "team_id": "BHA",
+      "display_name": "Jack Hinshelwood",
+      "full_name": "Jack Luca Hinshelwood",
+      "registered_name": "Hinshelwood, Jack Luca",
+      "shirt_number": 8,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_608181",
+      "pl_player_id": "608181",
+      "team_id": "BHA",
+      "display_name": "Stefanos Tzimas",
+      "full_name": "Stefanos Tzimas",
+      "registered_name": "Tzimas, Stefanos",
+      "shirt_number": 9,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "FWD",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_463067",
+      "pl_player_id": "463067",
+      "team_id": "BHA",
+      "display_name": "Georginio Rutter",
+      "full_name": "Georginio Rutter",
+      "registered_name": "Rutter, Georginio",
+      "shirt_number": 10,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "FWD",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_592031",
+      "pl_player_id": "592031",
+      "team_id": "BHA",
+      "display_name": "Yankuba Minteh",
+      "full_name": "Yankuba Minteh",
+      "registered_name": "Minteh, Yankuba",
+      "shirt_number": 11,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "FWD",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_538007",
+      "pl_player_id": "538007",
+      "team_id": "BHA",
+      "display_name": "Promise David",
+      "full_name": "Promise Oluwatobi Emmanuel David",
+      "registered_name": "David, Promise Oluwatobi Emmanuel",
+      "shirt_number": 12,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "FWD",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": true,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_60307",
+      "pl_player_id": "60307",
+      "team_id": "BHA",
+      "display_name": "Pascal Groß",
+      "full_name": "Pascal Alexander Gross",
+      "registered_name": "Gross, Pascal Alexander",
+      "shirt_number": 13,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_592984",
+      "pl_player_id": "592984",
+      "team_id": "BHA",
+      "display_name": "Chema Andrés",
+      "full_name": "Jose Maria Andres Baixauli",
+      "registered_name": "Andres Baixauli, Jose Maria",
+      "shirt_number": 14,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_612855",
+      "pl_player_id": "612855",
+      "team_id": "BHA",
+      "display_name": "Ibrahim Osman",
+      "full_name": "Ibrahim Osman",
+      "registered_name": "Osman, Ibrahim",
+      "shirt_number": 15,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "FWD",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_647850",
+      "pl_player_id": "647850",
+      "team_id": "BHA",
+      "display_name": "Charalampos Kostoulas",
+      "full_name": "Charalampos Kostoulas",
+      "registered_name": "Kostoulas, Charalampos",
+      "shirt_number": 19,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "FWD",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_451490",
+      "pl_player_id": "451490",
+      "team_id": "BHA",
+      "display_name": "Costinha",
+      "full_name": "Joao Pedro Loureiro Da Costa",
+      "registered_name": "Loureiro Da Costa, Joao Pedro",
+      "shirt_number": 20,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "DEF",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_204120",
+      "pl_player_id": "204120",
+      "team_id": "BHA",
+      "display_name": "Olivier Boscagli",
+      "full_name": "Olivier Boscagli",
+      "registered_name": "Boscagli, Olivier",
+      "shirt_number": 21,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "DEF",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_519324",
+      "pl_player_id": "519324",
+      "team_id": "BHA",
+      "display_name": "Amario Cozier-Duberry",
+      "full_name": "Amario Cozier-Duberry",
+      "registered_name": "Cozier-Duberry, Amario",
+      "shirt_number": 22,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": false,
+      "notes": [
+        "Marked '(Loan)' on the official squad list; excluded from selection.",
+        "Position taken from the PL API season player list (not the club squad endpoint)."
+      ]
+    },
+    {
+      "player_id": "pl_49262",
+      "pl_player_id": "49262",
+      "team_id": "BHA",
+      "display_name": "Jason Steele",
+      "full_name": "Jason Sean Steele",
+      "registered_name": "Steele, Jason Sean",
+      "shirt_number": 23,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "GK",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_231416",
+      "pl_player_id": "231416",
+      "team_id": "BHA",
+      "display_name": "Ferdi Kadioglu",
+      "full_name": "Ferdi Erenay Kadioglu",
+      "registered_name": "Kadioglu, Ferdi Erenay",
+      "shirt_number": 24,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "DEF",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_514254",
+      "pl_player_id": "514254",
+      "team_id": "BHA",
+      "display_name": "Diego Gómez",
+      "full_name": "Diego Alexander Gomez Amarilla",
+      "registered_name": "Gomez Amarilla, Diego Alexander",
+      "shirt_number": 25,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_509416",
+      "pl_player_id": "509416",
+      "team_id": "BHA",
+      "display_name": "Yasin Ayari",
+      "full_name": "Yasin Ayari",
+      "registered_name": "Ayari, Yasin",
+      "shirt_number": 26,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_467779",
+      "pl_player_id": "467779",
+      "team_id": "BHA",
+      "display_name": "Mats Wieffer",
+      "full_name": "Mats Henrik Berne Wieffer",
+      "registered_name": "Wieffer, Mats Henrik Berne",
+      "shirt_number": 27,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_487117",
+      "pl_player_id": "487117",
+      "team_id": "BHA",
+      "display_name": "Evan Ferguson",
+      "full_name": "Evan Joe Ferguson",
+      "registered_name": "Ferguson, Evan Joe",
+      "shirt_number": 28,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "FWD",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_465730",
+      "pl_player_id": "465730",
+      "team_id": "BHA",
+      "display_name": "Maxim De Cuyper",
+      "full_name": "Maxim Peter De Cuyper",
+      "registered_name": "De Cuyper, Maxim Peter",
+      "shirt_number": 29,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "DEF",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_454490",
+      "pl_player_id": "454490",
+      "team_id": "BHA",
+      "display_name": "Michael Svoboda",
+      "full_name": "Michael Svoboda",
+      "registered_name": "Svoboda, Michael",
+      "shirt_number": 30,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "DEF",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_219249",
+      "pl_player_id": "219249",
+      "team_id": "BHA",
+      "display_name": "Matt O'Riley",
+      "full_name": "Matthew Sean O'Riley",
+      "registered_name": "O'Riley, Matthew Sean",
+      "shirt_number": 33,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_611695",
+      "pl_player_id": "611695",
+      "team_id": "BHA",
+      "display_name": "Malick Yalcouyé",
+      "full_name": "Malick Yalcouye",
+      "registered_name": "Yalcouye, Malick",
+      "shirt_number": 35,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_700308",
+      "pl_player_id": "700308",
+      "team_id": "BHA",
+      "display_name": "Zadok Yohanna",
+      "full_name": "Zadok Abu Yohanna",
+      "registered_name": "Yohanna, Zadok Abu",
+      "shirt_number": 36,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "FWD",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_209288",
+      "pl_player_id": "209288",
+      "team_id": "BHA",
+      "display_name": "Tom McGill",
+      "full_name": "Thomas Peter Wayne McGill",
+      "registered_name": "McGill, Thomas Peter Wayne",
+      "shirt_number": 38,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "GK",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_471551",
+      "pl_player_id": "471551",
+      "team_id": "BHA",
+      "display_name": "Femi Azeez",
+      "full_name": "Oluwafemi Javier Azeez Beloso",
+      "registered_name": "Azeez Beloso, Oluwafemi Javier",
+      "shirt_number": 39,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "FWD",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_610799",
+      "pl_player_id": "610799",
+      "team_id": "BHA",
+      "display_name": "Luka Vuskovic",
+      "full_name": "Luka Vuskovic",
+      "registered_name": "Vuskovic, Luka",
+      "shirt_number": 44,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "DEF",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_556637",
+      "pl_player_id": "556637",
+      "team_id": "BHA",
+      "display_name": "Nehemiah Oriola",
+      "full_name": "Nehemiah Said Oriola II",
+      "registered_name": "Oriola II, Nehemiah Said",
+      "shirt_number": 49,
+      "shirt_number_source": "squad_numbers_article",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_596049",
+      "pl_player_id": "596049",
+      "team_id": "BHA",
+      "display_name": "Shane Nti",
+      "full_name": "Shane Kojo Nti",
+      "registered_name": "Nti, Shane Kojo",
+      "shirt_number": 51,
+      "shirt_number_source": "pl_api",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_661016",
+      "pl_player_id": "661016",
+      "team_id": "BHA",
+      "display_name": "Younes Ibrahim",
+      "full_name": "Younes Ahmed Ibrahim",
+      "registered_name": "Ibrahim, Younes Ahmed",
+      "shirt_number": 59,
+      "shirt_number_source": "pl_api",
+      "position": "MID",
+      "position_source": "pl_api",
+      "registration": "u21",
+      "home_grown": false,
+      "on_loan_at_club": false,
+      "available_for_selection": true,
+      "notes": []
+    },
+    {
+      "player_id": "pl_487830",
+      "pl_player_id": "487830",
+      "team_id": "BHA",
+      "display_name": "James Beadle",
+      "full_name": "James Giles Beadle",
+      "registered_name": "Beadle, James Giles",
+      "shirt_number": null,
+      "shirt_number_source": null,
+      "position": "GK",
+      "position_source": "pl_api",
+      "registration": "squad_25",
+      "home_grown": true,
+      "on_loan_at_club": false,
+      "available_for_selection": false,
+      "notes": [
+        "Marked '(Loan)' on the official squad list; excluded from selection.",
+        "Position taken from the PL API season player list (not the club squad endpoint)."
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "name": "Ademola, Sebastian Adebola",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Akapo, Sultan Oluwatobi",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Alakiu, Isaiah Fariq",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Anah, Cristiano Ekene",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Brennan, Zachary Michael",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Brett, Adam Caesar",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Condy, Christopher",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Cooper, Finley",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Crutchett, Liam Robert",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Dike, Michael Uchenna",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Doyle, Kamari Olivier Newby",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Doyle, Liam James",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Dzekawong, Finn Matthew Nyuydzee",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Eistrand Ramming, Nils Arvid",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "Evans, Jake Aaron",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Ezenwata, Chimechetam Lucius Ekon Nnamdi",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Ferdinand, Lorenz",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Ferdinand, Tate",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Ferreira Rego, Rodrigo Miguel",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "Hall, Steven James",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Hartshorn, Louie Stuart",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Howell, Harry John",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "Joseph, Valentin Ifeanyi Chukwu",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Kasvosve, Henry Tinashe",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Keogh, Sean Thomas",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Lams, George Rhys",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Lane, Darius Jefferson Ahamada",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Mackley, Callum Luke",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Mayer, Oliver James",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Middleton, Jesse Gene",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "Morby, Jackson Junior",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Munday, George Alexander Norman",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "Newnham-Reeve, Bode",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Nneji, Daniel Onyebuchi Teodor",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "O'Mahony, Mark Jeremiah",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "Oppong, Raffaele",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Orozco Lopez, Matias Yuseth",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "Outen, Theo Angelo Ronald",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Palmer, Anton Kai",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Palmer, Bailey Austin",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Parsons, Jacob James",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Pope, Frankie Laiton",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Robertson, Joshua",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "Shaw, Kofi Ashton",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Silsby, Tyler Michael",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Simmonds, Freddie James",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "Smith, Brook Jayden",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Stephens, Mason James",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Sykens, Rory George",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Tasker, Charlie Kian",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "Vickers, Jacob Arne",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Watson, Thomas",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    },
+    {
+      "name": "West, Aidan Luke",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Widdop, Fraser William",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Wilson-Papps, Charles Thackray",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player with no matching record in the official PL API data, so no verified position."
+    },
+    {
+      "name": "Yoon, Doyoung",
+      "source": "squad_lists_article",
+      "reason": "Registered Under-21 player outside the club's first-team squad data and the squad numbers article; not treated as first-team relevant in V1."
+    }
+  ],
+  "sources": [
+    {
+      "title": "Premier League: See all the 2026/27 Premier League squad lists",
+      "url": "https://www.premierleague.com/en/news/4706139/see-all-the-202627-premier-league-squad-lists",
+      "retrieved_at": "2026-10-10T20:39:05+00:00",
+      "used_for": "Registered 25-man squads and Under-21 lists, legal names, home-grown flags"
+    },
+    {
+      "title": "Premier League: All 20 Premier League clubs' squad numbers for 2026/27 season",
+      "url": "https://www.premierleague.com/en/news/4725682/all-20-premier-league-clubs-squad-numbers-for-202627-season",
+      "retrieved_at": "2026-10-10T20:39:06+00:00",
+      "used_for": "Verified shirt numbers"
+    },
+    {
+      "title": "Premier League data API: 2026/27 competition teams",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v1/competitions/8/seasons/2026/teams?_limit=50",
+      "retrieved_at": "2026-10-10T20:39:06+00:00",
+      "used_for": "Club list, PL team IDs, abbreviations, stadiums"
+    },
+    {
+      "title": "Premier League data API: 2026/27 competition players (all pages)",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v1/competitions/8/seasons/2026/players?_limit=100",
+      "retrieved_at": "2026-10-10T20:39:07+00:00",
+      "used_for": "Positions and PL player IDs for registered players not in the club squad endpoint"
+    },
+    {
+      "title": "Premier League data API: 2026/27 squad for Brighton and Hove Albion",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/36/squad",
+      "retrieved_at": "2026-10-10T20:39:08+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    }
+  ]
+}

@@ -1,0 +1,173 @@
+{
+  "season": "2026/27",
+  "sources": [
+    {
+      "file": "squad_lists.html",
+      "title": "Premier League: See all the 2026/27 Premier League squad lists",
+      "url": "https://www.premierleague.com/en/news/4706139/see-all-the-202627-premier-league-squad-lists",
+      "retrieved_at": "2026-10-10T20:39:05+00:00",
+      "used_for": "Registered 25-man squads and Under-21 lists, legal names, home-grown flags"
+    },
+    {
+      "file": "squad_numbers.html",
+      "title": "Premier League: All 20 Premier League clubs' squad numbers for 2026/27 season",
+      "url": "https://www.premierleague.com/en/news/4725682/all-20-premier-league-clubs-squad-numbers-for-202627-season",
+      "retrieved_at": "2026-10-10T20:39:06+00:00",
+      "used_for": "Verified shirt numbers"
+    },
+    {
+      "file": "api_teams.json",
+      "title": "Premier League data API: 2026/27 competition teams",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v1/competitions/8/seasons/2026/teams?_limit=50",
+      "retrieved_at": "2026-10-10T20:39:06+00:00",
+      "used_for": "Club list, PL team IDs, abbreviations, stadiums"
+    },
+    {
+      "file": "api_players.json",
+      "title": "Premier League data API: 2026/27 competition players (all pages)",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v1/competitions/8/seasons/2026/players?_limit=100",
+      "retrieved_at": "2026-10-10T20:39:07+00:00",
+      "used_for": "Positions and PL player IDs for registered players not in the club squad endpoint"
+    },
+    {
+      "file": "api_squads/ARS.json",
+      "title": "Premier League data API: 2026/27 squad for Arsenal",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/3/squad",
+      "retrieved_at": "2026-10-10T20:39:07+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/AVL.json",
+      "title": "Premier League data API: 2026/27 squad for Aston Villa",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/7/squad",
+      "retrieved_at": "2026-10-10T20:39:07+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/BOU.json",
+      "title": "Premier League data API: 2026/27 squad for Bournemouth",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/91/squad",
+      "retrieved_at": "2026-10-10T20:39:07+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/BRE.json",
+      "title": "Premier League data API: 2026/27 squad for Brentford",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/94/squad",
+      "retrieved_at": "2026-10-10T20:39:07+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/BHA.json",
+      "title": "Premier League data API: 2026/27 squad for Brighton and Hove Albion",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/36/squad",
+      "retrieved_at": "2026-10-10T20:39:08+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/CHE.json",
+      "title": "Premier League data API: 2026/27 squad for Chelsea",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/8/squad",
+      "retrieved_at": "2026-10-10T20:39:08+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/COV.json",
+      "title": "Premier League data API: 2026/27 squad for Coventry City",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/9/squad",
+      "retrieved_at": "2026-10-10T20:39:08+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/CRY.json",
+      "title": "Premier League data API: 2026/27 squad for Crystal Palace",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/31/squad",
+      "retrieved_at": "2026-10-10T20:39:08+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/EVE.json",
+      "title": "Premier League data API: 2026/27 squad for Everton",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/11/squad",
+      "retrieved_at": "2026-10-10T20:39:08+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/FUL.json",
+      "title": "Premier League data API: 2026/27 squad for Fulham",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/54/squad",
+      "retrieved_at": "2026-10-10T20:39:09+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/HUL.json",
+      "title": "Premier League data API: 2026/27 squad for Hull City",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/88/squad",
+      "retrieved_at": "2026-10-10T20:39:09+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/IPS.json",
+      "title": "Premier League data API: 2026/27 squad for Ipswich Town",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/40/squad",
+      "retrieved_at": "2026-10-10T20:39:09+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/LEE.json",
+      "title": "Premier League data API: 2026/27 squad for Leeds United",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/2/squad",
+      "retrieved_at": "2026-10-10T20:39:09+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/LIV.json",
+      "title": "Premier League data API: 2026/27 squad for Liverpool",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/14/squad",
+      "retrieved_at": "2026-10-10T20:39:09+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/MCI.json",
+      "title": "Premier League data API: 2026/27 squad for Manchester City",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/43/squad",
+      "retrieved_at": "2026-10-10T20:39:09+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/MUN.json",
+      "title": "Premier League data API: 2026/27 squad for Manchester United",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/1/squad",
+      "retrieved_at": "2026-10-10T20:39:10+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/NEW.json",
+      "title": "Premier League data API: 2026/27 squad for Newcastle United",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/4/squad",
+      "retrieved_at": "2026-10-10T20:39:10+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/NFO.json",
+      "title": "Premier League data API: 2026/27 squad for Nottingham Forest",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/17/squad",
+      "retrieved_at": "2026-10-10T20:39:10+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/SUN.json",
+      "title": "Premier League data API: 2026/27 squad for Sunderland",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/56/squad",
+      "retrieved_at": "2026-10-10T20:39:10+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    },
+    {
+      "file": "api_squads/TOT.json",
+      "title": "Premier League data API: 2026/27 squad for Tottenham Hotspur",
+      "url": "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/v2/competitions/8/seasons/2026/teams/6/squad",
+      "retrieved_at": "2026-10-10T20:39:10+00:00",
+      "used_for": "Player positions, PL player IDs, display names, shirt numbers"
+    }
+  ]
+}

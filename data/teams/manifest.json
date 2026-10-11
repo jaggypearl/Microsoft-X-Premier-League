@@ -1,0 +1,108 @@
+{
+  "schema_version": "1.0",
+  "roster_version": "2026-27.2026-10-10",
+  "season": "2026/27",
+  "competition": "Premier League",
+  "teams": [
+    {
+      "team_id": "ARS",
+      "name": "Arsenal",
+      "file": "arsenal.json"
+    },
+    {
+      "team_id": "AVL",
+      "name": "Aston Villa",
+      "file": "aston_villa.json"
+    },
+    {
+      "team_id": "BOU",
+      "name": "AFC Bournemouth",
+      "file": "afc_bournemouth.json"
+    },
+    {
+      "team_id": "BRE",
+      "name": "Brentford",
+      "file": "brentford.json"
+    },
+    {
+      "team_id": "BHA",
+      "name": "Brighton & Hove Albion",
+      "file": "brighton_and_hove_albion.json"
+    },
+    {
+      "team_id": "CHE",
+      "name": "Chelsea",
+      "file": "chelsea.json"
+    },
+    {
+      "team_id": "COV",
+      "name": "Coventry City",
+      "file": "coventry_city.json"
+    },
+    {
+      "team_id": "CRY",
+      "name": "Crystal Palace",
+      "file": "crystal_palace.json"
+    },
+    {
+      "team_id": "EVE",
+      "name": "Everton",
+      "file": "everton.json"
+    },
+    {
+      "team_id": "FUL",
+      "name": "Fulham",
+      "file": "fulham.json"
+    },
+    {
+      "team_id": "HUL",
+      "name": "Hull City",
+      "file": "hull_city.json"
+    },
+    {
+      "team_id": "IPS",
+      "name": "Ipswich Town",
+      "file": "ipswich_town.json"
+    },
+    {
+      "team_id": "LEE",
+      "name": "Leeds United",
+      "file": "leeds_united.json"
+    },
+    {
+      "team_id": "LIV",
+      "name": "Liverpool",
+      "file": "liverpool.json"
+    },
+    {
+      "team_id": "MCI",
+      "name": "Manchester City",
+      "file": "manchester_city.json"
+    },
+    {
+      "team_id": "MUN",
+      "name": "Manchester United",
+      "file": "manchester_united.json"
+    },
+    {
+      "team_id": "NEW",
+      "name": "Newcastle United",
+      "file": "newcastle_united.json"
+    },
+    {
+      "team_id": "NFO",
+      "name": "Nottingham Forest",
+      "file": "nottingham_forest.json"
+    },
+    {
+      "team_id": "SUN",
+      "name": "Sunderland",
+      "file": "sunderland.json"
+    },
+    {
+      "team_id": "TOT",
+      "name": "Tottenham Hotspur",
+      "file": "tottenham_hotspur.json"
+    }
+  ]
+}
