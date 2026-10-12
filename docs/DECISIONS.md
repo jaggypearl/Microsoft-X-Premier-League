@@ -99,3 +99,10 @@ Append new decisions at the bottom. Format: context, decision, alternatives, rat
 - **Decision:** every issue has `kind` (`schema` or `rule`), a stable snake_case `code` from `ISSUE_CODES`, a human `message`, and where available `event_id`, `sequence_number`, `event_type`, `position` and `field` (dotted path). Codes are documented in DATA_CONTRACTS.md; a test fails if one is undocumented.
 - **Rationale:** downstream code and tests can react to specific problems without parsing English; humans still get actionable messages. Pydantic errors are mapped to one `schema_violation` per error with the field path.
 
+
+## D-016 · 2026-10-11 · Developer terminal viewer is a read-only debugging tool
+
+- **Context:** inspecting matches as raw JSON is slow; a readable view is wanted before Phase 2B.
+- **Decision:** `app.viewer` (stdlib only) formats contract models as text. It validates with `app.validation` before showing a match (refuses invalid ones unless `--force`, which marks rejected events), reuses `simulator.output.pause_seconds` for pacing and `generate_match` for `live`, and keeps **no match state**: scores shown are copied from `goal.details.score_after` / `full_time.details.score`. `--important-only` is a fixed event-type list.
+- **Alternatives:** a richer TUI library (rich/textual) — rejected for now to avoid a dependency; tracking score/stats in the viewer — rejected, that is the Match State Engine's job.
+- **Reconsider when:** the Match State Engine exists (the viewer could display its state instead of event fields), or the viewer outgrows plain text.

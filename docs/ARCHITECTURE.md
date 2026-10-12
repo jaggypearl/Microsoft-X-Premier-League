@@ -8,6 +8,7 @@ This describes what **exists today** and how it fits the target design in `AGENT
 [IMPLEMENTED] Official PL source snapshots ──(app.rosters.build, offline)──> data/teams/*.json
 [IMPLEMENTED] Synthetic Match Simulator  ──> MatchDocument (JSON file)  ──> JSONL stream (stdout)
 [IMPLEMENTED] Event validation (Phase 2A): schema + match rules, full-match and incremental modes
+[DEV TOOL]    Terminal match viewer: prints a match file or a fresh simulation as text (not a pipeline stage)
 [planned]     Match State Engine (Phase 2B): authoritative scoreboard, active players, timeline
 [planned]     Analytics / derived metrics, significance detection (Phase 3)
 [planned]     AI insight generation, verification, audience modes (Phases 5–6)
@@ -39,12 +40,14 @@ backend/app/
 │   ├── engine.py            Event loop -> validated MatchDocument
 │   ├── output.py            Save/load JSON, JSONL playback with pacing
 │   └── cli.py, __main__.py  `python -m app.simulator teams|simulate|replay`
-└── validation/              EVENT VALIDATION (Phase 2A) — consumes the contracts, knows nothing about the simulator
-    ├── issues.py            ValidationIssue / EventResult / MatchValidationReport, ISSUE_CODES catalogue
-    ├── context.py           ValidationContext: the minimum running facts between events
-    ├── rules.py             One small check function per rule group (read-only on the context)
-    ├── validator.py         EventValidator (incremental) + validate_match_document/_file (full match)
-    └── cli.py, __main__.py  `python -m app.validation check|stream`
+├── validation/              EVENT VALIDATION (Phase 2A) — consumes the contracts, knows nothing about the simulator
+│   ├── issues.py            ValidationIssue / EventResult / MatchValidationReport, ISSUE_CODES catalogue
+│   ├── context.py           ValidationContext: the minimum running facts between events
+│   ├── rules.py             One small check function per rule group (read-only on the context)
+│   ├── validator.py         EventValidator (incremental) + validate_match_document/_file (full match)
+│   └── cli.py, __main__.py  `python -m app.validation check|stream`
+└── viewer/                  DEVELOPER TOOL — `python -m app.viewer live|replay`: formatting (pure text),
+                             playback (validate + pace), cli. Reads contracts only; keeps no match state.
 ```
 
 ### Data flow for one simulation

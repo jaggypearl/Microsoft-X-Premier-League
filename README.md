@@ -2,7 +2,7 @@
 
 Microsoft × Premier League hackathon project: an interactive football-match experience that will turn a live event feed into match state, analytics and AI-assisted explanations.
 
-> **Current status: Phase 2A — Event validation.** The simulator, its roster data, the JSON event contract and a production event validator exist. The Match State Engine, analytics, AI insights, API and frontend are **planned, not built** (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
+> **Current status: Phase 2A — Event validation.** The simulator, its roster data, the JSON event contract, a production event validator and a developer terminal match viewer exist. The Match State Engine, analytics, AI insights, API and frontend are **planned, not built** (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
 
 **Every match produced by this code is fictional.** Club and player names come from the official 2026/27 Premier League squad lists, but all events, statistics and results are randomly generated. Each match file says so in `metadata.data_origin = "synthetic"` and `metadata.disclaimer`.
 
@@ -14,6 +14,7 @@ Microsoft × Premier League hackathon project: an interactive football-match exp
 - Saves the complete match (metadata + ordered events) as JSON, and can replay it as a JSON Lines stream on stdout: instantly, accelerated, or in real match time.
 - The same seed always reproduces the same match.
 - Validates match events against the JSON contract **and** the match rules (known players, who is on the pitch, substitutions, possession, shots → goals/saves, cards, running score, periods), either for a whole match file or one event at a time from a stream, with structured error reports.
+- Shows a match in the terminal as readable text (lineups, a paced event feed with player names, final score) for development and debugging.
 
 ## Setup (Windows / VS Code, Python 3.11+)
 
@@ -119,6 +120,100 @@ validator.finish()                            # end-of-match checks
 
 Issues say whether the problem is a `schema` error (bad JSON / contract) or a `rule` violation, with a stable code, the event ID, the field and an explanation. A rejected event is never applied; later events that depended on it may be rejected too, so the first issue is usually the root cause. Rules, codes and the rejection policy: [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md#event-validation).
 
+## Terminal match viewer (developer tool)
+
+A readable, paced view of a match for development and debugging, so you don't have to read raw JSON. **It is not the product frontend.** It only reads data through the event contract, validates the match with the Phase 2A validator before showing it, and keeps no match state of its own: the scores it shows come from the events' own score fields.
+
+```powershell
+# Simulate a new match with the existing simulator and watch it (default speed 60x)
+python -m app.viewer live
+python -m app.viewer live --speed 60
+python -m app.viewer live --seed 42 --home ARS --away LIV --speed 120
+python -m app.viewer live --seed 42 --save            # also save data/generated/<match_id>.json
+
+# Replay a saved match file (default speed 0 = instant)
+python -m app.viewer replay data/generated/sim_BOU_ARS_42.json --speed 120
+python -m app.viewer replay data/generated/sim_BOU_ARS_42.json --speed 0
+
+# Only goals, shots, saves, cards, substitutions, kick-offs, half-time and full-time
+python -m app.viewer replay data/generated/sim_BOU_ARS_42.json --important-only
+
+# Detailed mode: pitch coordinates, event IDs, sequence numbers, running score, related events
+python -m app.viewer replay data/generated/sim_BOU_ARS_42.json --detailed
+
+python -m app.viewer --help
+python -m app.viewer replay --help
+```
+
+| Option | Meaning |
+|---|---|
+| `--speed N` | `0` = instant, `1` = real match time, `N` = N times faster. Delays come from the gaps between event timestamps; the half-time break is skipped. Defaults: `live` 60, `replay` 0. |
+| `--detailed` | Adds coordinates, event ID, sequence number, the score after each event and related event IDs. |
+| `--important-only` | Fixed event-type filter (not an AI importance detector). Passes, possession changes, tackles and fouls are hidden. |
+| `--color auto\|always\|never` | Colour only in a real terminal by default; `NO_COLOR` is respected. Output stays readable without colour. |
+| `--force` | Show a match even if validation fails. Rejected events are marked `!!!` with the validator's issue below. |
+| `--no-validate` | Skip the validator (the JSON contract is still enforced when loading). |
+| `--home`, `--away`, `--seed`, `--save` | `live` only: same meaning as for the simulator. |
+
+Example (compact mode, abridged):
+
+```text
+================================================================================
+ INSIDE THE GAME · Developer Match Viewer
+ SYNTHETIC MATCH — fictional events, not real match data
+================================================================================
+ Match ID    : sim_BOU_ARS_42
+ Fixture     : AFC Bournemouth (home) vs Arsenal (away)
+ Competition : Premier League (synthetic fixture) · 2026/27
+ Seed        : 42   (simulator 1.0.0, rosters 2026-27.2026-10-10)
+ Kick-off    : Arsenal
+
+ AFC Bournemouth (home) · 4-2-3-1        Arsenal (away) · 4-2-3-1
+ Starting XI                             Starting XI
+   20 GK  Michele Di Gregorio              13 GK  Kepa Arrizabalaga
+   ...                                     ...
+ Substitutes                             Substitutes
+    1 GK  Djordje Petrovic                  1 GK  David Raya
+   ...                                     ...
+================================================================================
+=== 1H 00:00 | KICK-OFF   | Arsenal     | Max Dowman
+    1H 00:02 | PASS       | Arsenal     | Max Dowman → Mikel Merino
+    1H 00:25 | SHOT       | Arsenal     | Eberechi Eze | Off target
+    1H 00:43 | POSSESSION | Bournemouth | Michele Di Gregorio | Won from Arsenal (goal kick)
+    1H 12:27 | SAVE       | Bournemouth | Michele Di Gregorio | Caught shot from Eberechi Eze
+[Y] 1H 16:06 | YELLOW     | Arsenal     | Declan Rice | for foul
+=== 1H 46:11 | HALF-TIME  | BOU 0–0 ARS | +1 min added time
+<-> 2H 45:00 | SUB        | Arsenal     | Eberechi Eze OFF → Martin Ødegaard ON
+=== 2H 45:00 | 2ND HALF   | Bournemouth | Ben Gannon-Doak
+*** 2H 56:44 | GOAL!      | Bournemouth | Lewis Cook | Assisted by Tyler Adams | Score: BOU 1–0 ARS
+=== 2H 97:00 | FULL-TIME  | BOU 1–0 ARS | +7 min added time
+================================================================================
+ FINAL SCORE: AFC Bournemouth 1–0 Arsenal
+   2H 56:44  Lewis Cook (BOU, assist Tyler Adams)
+ Events shown: 926 of 926
+================================================================================
+```
+
+The clock is `period + elapsed mm:ss` (`1H 46:11` is first-half added time). Line markers: `===` period markers, `***` goals, `<->` substitutions, `[Y]` yellow cards, `!!!` events rejected by the validator.
+
+Detailed mode adds a line under each event, plus coordinates (0–100, in the acting team's frame: x=100 is the opponent's goal line):
+
+```text
+    1H 27:18 | POSSESSION | Bournemouth | Max Aarons | Won from Arsenal (interception) | (19.8, 77.4)
+      seq 282 · sim_BOU_ARS_42_e0282 · score BOU 0–0 ARS · related sim_BOU_ARS_42_e0281
+```
+
+If a file fails validation, the viewer prints the issues to stderr and does not show the match (exit code 1):
+
+```text
+WARNING: match sim_BOU_ARS_42 is INVALID - validation found issues.
+  926 events checked, 1 rejected, 1 issue(s):
+  [rule/unknown_player] #5 sim_BOU_ARS_42_e0005 (pass): player_id: 'pl_nobody' is not in either team's match squad
+  Not shown. Use --force to view it anyway with rejected events marked.
+```
+
+Exit codes: `0` shown, `1` the match failed validation (even if shown with `--force`), `2` could not run (missing file, bad arguments). Viewer limitations: `--force` cannot show events too malformed to parse (they are counted and skipped) or a file whose metadata is invalid; the half-time break is not paused; very long names are cut in the side-by-side lineup.
+
 ## Rosters
 
 ```powershell
@@ -135,7 +230,7 @@ Rosters are built from official Premier League sources, saved as snapshots in `d
 python -m pytest
 ```
 
-Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes) and both CLIs.
+Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the terminal viewer (formatting, filters, pacing, invalid files) and all three CLIs.
 
 If the project `.venv` has no packages yet, run `pip install -e ".[dev]"` inside it first (or use any Python 3.11+ that has pydantic and pytest).
 
@@ -152,6 +247,7 @@ backend/app/
   rosters/                     clubs list, loader, verify, fetch_sources (network), build (offline)
   simulator/                   config, team_selection, lineups, state, engine, output, cli
   validation/                  event validator: issues, context, rules, validator, cli
+  viewer/                      developer terminal viewer: formatting, playback, cli
 backend/tests/                 pytest suite (invariants.py wraps the validator for simulator tests)
 data/teams/                    20 club roster files + manifest.json
 data/sources/premier_league_2026_27/   official source snapshots + manual_overrides.json

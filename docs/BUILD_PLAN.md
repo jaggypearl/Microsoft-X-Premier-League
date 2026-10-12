@@ -7,6 +7,7 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 | 0 | Repo setup and project documentation | ✅ (AGENTS.md, README, docs/*, pyproject, .gitignore) |
 | 1 | Synthetic Match Simulator V1 + real 2026/27 rosters + event contract | ✅ 2026-10-10 |
 | 2A | Production event validation (schema + match rules, full-match and incremental) | ✅ 2026-10-11 |
+| 2A+ | Developer terminal match viewer (debugging tool, not a pipeline stage) | ✅ 2026-10-11 |
 | 2B | Event ingestion + Match State Engine | ⬜ |
 | 3 | Basic analytics + meaningful-event triggers | ⬜ |
 | 4 | Local end-to-end slice | ⬜ |
@@ -41,6 +42,14 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 - [x] Phase 1 oracle (`tests/invariants.py`) now delegates to the production validator; fuzz comparison against the old oracle found no missed violations
 - [x] CLI: `python -m app.validation check | stream`
 - [x] pytest suite (98 tests) passing; event contract unchanged
+
+## Developer terminal viewer (added between 2A and 2B)
+
+- [x] `backend/app/viewer/` (formatting, playback, cli); depends on the contracts, the validator, and the simulator (for `live` and the shared pacing helper)
+- [x] `python -m app.viewer live | replay` with `--speed` (0 / 1 / N), `--detailed`, `--important-only`, `--color`, `--force`, `--no-validate`
+- [x] Header with match ID, seed, clubs, formations, XIs and benches; player IDs shown as names; final score and goal list
+- [x] Validates before showing; invalid matches are reported (not shown unless `--force`, which marks rejected events)
+- [x] 20 tests in `tests/test_viewer.py`; full suite 118 passing; simulator, contracts and validator unchanged
 
 ## Known open items carried forward
 
