@@ -2,7 +2,7 @@
 
 Microsoft × Premier League hackathon project: an interactive football-match experience that will turn a live event feed into match state, analytics and AI-assisted explanations.
 
-> **Current status: Phase 2A — Event validation.** The simulator, its roster data, the JSON event contract, a production event validator and a developer terminal match viewer exist. The Match State Engine, analytics, AI insights, API and frontend are **planned, not built** (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
+> **Current status: Phase 2B — Match State Engine.** The simulator, its roster data, the JSON event contract, a production event validator, a developer terminal match viewer and the authoritative Match State Engine exist. Analytics, AI insights, API and frontend are **planned, not built** (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
 
 **Every match produced by this code is fictional.** Club and player names come from the official 2026/27 Premier League squad lists, but all events, statistics and results are randomly generated. Each match file says so in `metadata.data_origin = "synthetic"` and `metadata.disclaimer`.
 
@@ -14,6 +14,7 @@ Microsoft × Premier League hackathon project: an interactive football-match exp
 - Saves the complete match (metadata + ordered events) as JSON, and can replay it as a JSON Lines stream on stdout: instantly, accelerated, or in real match time.
 - The same seed always reproduces the same match.
 - Validates match events against the JSON contract **and** the match rules (known players, who is on the pitch, substitutions, possession, shots → goals/saves, cards, running score, periods), either for a whole match file or one event at a time from a stream, with structured error reports.
+- Rebuilds the authoritative match state (score, goals, clock and status, who is on the pitch, substitutions, yellow cards, possession, timeline) from validated events only, either from a saved match or a live JSON Lines stream.
 - Shows a match in the terminal as readable text (lineups, a paced event feed with player names, final score) for development and debugging.
 
 ## Setup (Windows / VS Code, Python 3.11+)
@@ -214,6 +215,61 @@ WARNING: match sim_BOU_ARS_42 is INVALID - validation found issues.
 
 Exit codes: `0` shown, `1` the match failed validation (even if shown with `--force`), `2` could not run (missing file, bad arguments). Viewer limitations: `--force` cannot show events too malformed to parse (they are counted and skipped) or a file whose metadata is invalid; the half-time break is not paused; very long names are cut in the side-by-side lineup.
 
+## Match State Engine
+
+Rebuilds the **authoritative state** of a match from its metadata (teams, lineups) plus the events the validator accepts. It never reads the simulator's internal state, so any producer that follows the event contract can drive it. Rejected events are never applied; an exact re-delivery of an already-applied event is ignored.
+
+```powershell
+# Rebuild a saved match and print a summary (stdout); counts/rejections go to stderr
+python -m app.state replay data/generated/sim_BOU_ARS_42.json
+
+# The state part-way through: after event #300
+python -m app.state replay data/generated/sim_BOU_ARS_42.json --until 300
+
+# The full state as JSON (scoreboard, teams, players, cards, subs, possession, timeline)
+python -m app.state replay data/generated/sim_BOU_ARS_42.json --json > state.json
+
+# Build the state event by event from a JSON Lines stream
+python -m app.simulator replay data/generated/sim_BOU_ARS_42.json | python -m app.state stream --metadata data/generated/sim_BOU_ARS_42.json
+```
+
+Example summary (abridged):
+
+```text
+MATCH STATE  sim_BOU_ARS_42  (SYNTHETIC - fictional events, not real match data)
+  AFC Bournemouth 1-0 Arsenal
+  Status: Full time · clock 2H 97:00 · 926 events applied (last #926 sim_BOU_ARS_42_e0926)
+  Goals:
+    2H 56:44  Lewis Cook (BOU, assist Tyler Adams)  1-0
+  Yellow cards: BOU 0, ARS 2
+    1H 16:06  Declan Rice (ARS)
+    2H 68:02  Mikel Merino (ARS)
+  Substitutions: BOU 3/5, ARS 5/5
+    2H 45:00  BOU: Marcus Tavernier OFF -> Juanlu Sánchez ON
+    ...
+  On the pitch (BOU): Michele Di Gregorio, António Silva, ...
+  Possession: none (ball not in play)
+```
+
+From Python:
+
+```python
+from app.state import MatchIngestor, replay_match_file
+
+result = replay_match_file("data/generated/sim_BOU_ARS_42.json")   # whole match
+result.state.score, result.state.status, result.rejected, result.clean
+
+ingestor = MatchIngestor(metadata)            # live: one event at a time
+outcome = ingestor.ingest_line(jsonl_line)    # outcome.status: "applied" | "duplicate" | "rejected"
+ingestor.live_snapshot()                      # cheap copy of the current state, no timeline (LiveMatchState)
+ingestor.snapshot()                           # complete copy, timeline included (MatchState)
+ingestor.finish()                             # end-of-match checks
+```
+
+`MatchIngestor` is the supported entry point: it validates every event, and everything it returns is a copy, so editing a snapshot can never change the authoritative state. The low-level `MatchStateEngine` (in `app.state.engine`) assumes events are already validated.
+
+Exit codes: `0` every event applied and end-of-match checks passed, `1` some events were rejected (the state still reflects every accepted event), `2` could not run. The ball holder is only filled in when an event names who has the ball (otherwise `null`), and ball coordinates stay in the acting team's frame. Field-by-field contract: [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md#match-state).
+
 ## Rosters
 
 ```powershell
@@ -230,7 +286,7 @@ Rosters are built from official Premier League sources, saved as snapshots in `d
 python -m pytest
 ```
 
-Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the terminal viewer (formatting, filters, pacing, invalid files) and all three CLIs.
+Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the Match State Engine (every sample match replayed and checked against its metadata, self-consistency after every event, rejections, duplicates), the terminal viewer (formatting, filters, pacing, invalid files) and all four CLIs.
 
 If the project `.venv` has no packages yet, run `pip install -e ".[dev]"` inside it first (or use any Python 3.11+ that has pydantic and pytest).
 
@@ -247,6 +303,7 @@ backend/app/
   rosters/                     clubs list, loader, verify, fetch_sources (network), build (offline)
   simulator/                   config, team_selection, lineups, state, engine, output, cli
   validation/                  event validator: issues, context, rules, validator, cli
+  state/                       Match State Engine: models, engine, checks, ingestion, cli
   viewer/                      developer terminal viewer: formatting, playback, cli
 backend/tests/                 pytest suite (invariants.py wraps the validator for simulator tests)
 data/teams/                    20 club roster files + manifest.json

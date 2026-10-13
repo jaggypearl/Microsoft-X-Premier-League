@@ -8,8 +8,8 @@ The viewer only *reads* data. It reuses:
 
 The score shown while playing is copied from the events themselves
 (``goal.details.score_after`` and ``full_time.details.score``); the viewer
-does not keep its own match state. That is the job of the future Match State
-Engine (Phase 2B).
+does not keep its own match state. The authoritative match state is built by
+the Match State Engine (``app.state``); the viewer does not use it yet.
 """
 
 from __future__ import annotations

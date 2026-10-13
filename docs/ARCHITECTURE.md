@@ -9,13 +9,13 @@ This describes what **exists today** and how it fits the target design in `AGENT
 [IMPLEMENTED] Synthetic Match Simulator  ──> MatchDocument (JSON file)  ──> JSONL stream (stdout)
 [IMPLEMENTED] Event validation (Phase 2A): schema + match rules, full-match and incremental modes
 [DEV TOOL]    Terminal match viewer: prints a match file or a fresh simulation as text (not a pipeline stage)
-[planned]     Match State Engine (Phase 2B): authoritative scoreboard, active players, timeline
+[IMPLEMENTED] Match State Engine (Phase 2B): accepted events -> authoritative MatchState (score, players, cards, possession, timeline)
 [planned]     Analytics / derived metrics, significance detection (Phase 3)
 [planned]     AI insight generation, verification, audience modes (Phases 5–6)
 [planned]     API + realtime delivery, frontend (Phase 7), Azure (Phase 8)
 ```
 
-## Components (Phases 1 and 2A)
+## Components (Phases 1, 2A and 2B)
 
 ```text
 backend/app/
@@ -46,6 +46,12 @@ backend/app/
 │   ├── rules.py             One small check function per rule group (read-only on the context)
 │   ├── validator.py         EventValidator (incremental) + validate_match_document/_file (full match)
 │   └── cli.py, __main__.py  `python -m app.validation check|stream`
+├── state/                   MATCH STATE ENGINE (Phase 2B) — depends on app.models (+ app.validation for ingestion), never the simulator
+│   ├── models.py            MatchState contract: TeamState, PlayerState, records, PossessionState
+│   ├── engine.py            initial_state(metadata), MatchStateEngine.apply(event): one handler per event type (low-level; assumes validated events)
+│   ├── checks.py            consistency_problems(state): the state agrees with itself
+│   ├── ingestion.py         MatchIngestor (public entry point): validator gate -> engine; quarantine, duplicates; snapshots; replay helpers
+│   └── cli.py, __main__.py  `python -m app.state replay|stream`
 └── viewer/                  DEVELOPER TOOL — `python -m app.viewer live|replay`: formatting (pure text),
                              playback (validate + pace), cli. Reads contracts only; keeps no match state.
 ```
@@ -72,7 +78,7 @@ event (JSONL line / dict / model) ─> [schema: Pydantic] ─> [rules: rules.che
                                   EventResult(rejected,      EventResult(rejected,    context.apply(event)
                                   kind=schema issues)        kind=rule issues)        EventResult(accepted)
                                                                                             │
-                                                     future: Match State Engine (2B) <──────┘
+                                                     Match State Engine (2B) <──────────────┘
 ```
 
 1. A caller creates `EventValidator(metadata)` once per match (metadata comes from the match file; the JSONL stream carries events only).
@@ -82,12 +88,36 @@ event (JSONL line / dict / model) ─> [schema: Pydantic] ─> [rules: rules.che
 5. After the last event, `finish()` checks that full time was reached and the final score agrees.
 6. Full-match mode (`validate_match_document`) checks the document's top level and metadata, then runs exactly this loop and collects every issue into a `MatchValidationReport`.
 
-How future components will call it: the Phase 2B ingestion step will wrap `EventValidator` and pass only accepted events to the Match State Engine; the CLI `stream` command already demonstrates that shape (accepted events → stdout, rejections → stderr).
+The Phase 2B `MatchIngestor` wraps `EventValidator` exactly this way and passes only accepted events to the Match State Engine (below); the validator's own `stream` command shows the same shape (accepted events → stdout, rejections → stderr).
+
+### Data flow for the match state (Phase 2B)
+
+```text
+match metadata ──> initial_state(): teams, XIs, benches, sub limit (NOT final score / added time)
+                                         │
+event ─> MatchIngestor ─> duplicate of an applied event? ── yes ──> "duplicate" (ignored)
+                              │ no
+                              v
+                        EventValidator ── rejected ──> "rejected": quarantined with issues, NOT applied
+                              │ accepted
+                              v
+                   MatchStateEngine.apply(event) ──> MatchState (authoritative)
+                     guards (StateUpdateError)         score, goals, status, clock, players/eligibility,
+                     + one handler per event type      substitutions, cards, possession, timeline
+```
+
+1. `MatchIngestor(metadata)` creates a validator and an engine; the engine starts from `initial_state(metadata)`.
+2. Each event (`ingest_line` / `ingest_event`) is first compared with already-applied events: an exact re-delivery is ignored, so ingestion is idempotent.
+3. Otherwise the validator decides. Rejected events are kept in `ingestor.rejected` with their issues and never reach the engine.
+4. `MatchStateEngine.apply` runs a few cheap guards, then the handler for that event type (`apply_goal`, `apply_substitution`, ...), then updates status, clock and history. It mutates its private state in place (cheap) and stores its own copy of each event. Nothing outside gets that object: `snapshot()` returns a complete deep copy (`MatchState`), `live_snapshot()` a cheap copy without the timeline (`LiveMatchState`).
+5. `replay_match_document` / `replay_match_file` run a whole saved match through the same loop (optionally stopping at a sequence number) and return the final state, rejections and end-of-match issues.
+
+The validator's `ValidationContext` and the `MatchState` track some of the same facts (players on the pitch, score). They are kept separate on purpose (see D-017): the context answers "is the next event possible?", the state is the published, richer record. Both are built from the same accepted events; the validator's `finish()` checks `metadata.final_score` against them.
 
 ## Boundaries and why they matter
 
 - **Real vs invented data.** `data/teams/` contains only verified facts with sources; `simulator/config.py` contains only invented parameters; match files are labelled `data_origin: "synthetic"`. Nothing invented is written back to roster data.
-- **Simulator state is not match state.** `simulator/state.py` exists only to keep generated events consistent. The authoritative Match State Engine (Phase 2B) will rebuild state from events alone, so it can later consume a real feed through the same contract.
+- **Simulator state is not match state.** `simulator/state.py` exists only to keep generated events consistent. The authoritative Match State Engine (`app.state`) rebuilds state from metadata + events alone (a test checks it never imports the simulator), so it can later consume a real feed through the same contract.
 - **Validation context is not match state either.** `validation/context.py` keeps only what is needed to judge the next event (no statistics, no timeline). The validator depends on `app.models` only, never on the simulator, so it can validate any producer's events.
 - **Contracts are the integration point.** Downstream stages should depend on `app.models.*` and the JSON files/stream, never on simulator internals.
 - **Network isolation.** Only `app.rosters.fetch_sources` touches the network, and only when run explicitly. Building, verifying, simulating and testing are fully offline.
@@ -95,4 +125,4 @@ How future components will call it: the Phase 2B ingestion step will wrap `Event
 
 ## Testing approach
 
-`backend/tests/` (pytest) checks contracts, roster data, selection, lineups, reproducibility, output modes and CLIs. Every generated match in the suite is run through the production validator (`tests/invariants.py::check_match` is now a thin wrapper around `app.validation`). `test_validation.py` corrupts valid matches one way at a time and checks the exact issue code, event and field reported, and that full-match and incremental modes agree; a test also fails if an issue code is missing from DATA_CONTRACTS.md.
+`backend/tests/` (pytest) checks contracts, roster data, selection, lineups, reproducibility, output modes and CLIs. Every generated match in the suite is run through the production validator (`tests/invariants.py::check_match` is now a thin wrapper around `app.validation`). `test_state.py` replays every sample match through the state engine and checks the result against the metadata and events, checks state self-consistency after every event, and covers rejection, duplicates, engine guards and the CLI. `test_validation.py` corrupts valid matches one way at a time and checks the exact issue code, event and field reported, and that full-match and incremental modes agree; a test also fails if an issue code is missing from DATA_CONTRACTS.md.

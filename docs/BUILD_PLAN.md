@@ -8,7 +8,7 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 | 1 | Synthetic Match Simulator V1 + real 2026/27 rosters + event contract | ✅ 2026-10-10 |
 | 2A | Production event validation (schema + match rules, full-match and incremental) | ✅ 2026-10-11 |
 | 2A+ | Developer terminal match viewer (debugging tool, not a pipeline stage) | ✅ 2026-10-11 |
-| 2B | Event ingestion + Match State Engine | ⬜ |
+| 2B | Event ingestion + Match State Engine | ✅ 2026-10-12 |
 | 3 | Basic analytics + meaningful-event triggers | ⬜ |
 | 4 | Local end-to-end slice | ⬜ |
 | 5 | LLM-backed insight generation + verification | ⬜ |
@@ -51,14 +51,28 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 - [x] Validates before showing; invalid matches are reported (not shown unless `--force`, which marks rejected events)
 - [x] 20 tests in `tests/test_viewer.py`; full suite 118 passing; simulator, contracts and validator unchanged
 
+## Phase 2B acceptance checklist
+
+- [x] Package `backend/app/state/` that depends on the contracts (+ validator for ingestion), never on the simulator (tested)
+- [x] Pydantic `MatchState`: identity/status/clock; scoreboard and goal records; XIs, benches, on-pitch players, substitutes used, eligibility (player status), substitution counts; possession team, ball holder when known, last ball location; yellow cards per player and team; timeline, events applied, last event ID/sequence
+- [x] Initial state from metadata only (0–0, not started, no cards/events); result fields (`final_score`, added time) not copied
+- [x] `MatchStateEngine.apply` — one handler per event type, deterministic, guards against unsafe events (`StateUpdateError`)
+- [x] `MatchIngestor`: validator gate; rejected events quarantined and never applied; exact duplicate deliveries ignored (idempotent)
+- [x] Full-match replay helpers (optionally stop at a sequence number) and CLI `python -m app.state replay | stream` (text or `--json`)
+- [x] Exit criterion: replaying all 30 sample matches gives the metadata's final score, the `full_time` score, the goals, lineups/substitutions, cards and the exact timeline; self-consistency checked after every event
+- [x] pytest suite passing; event contract, simulator, validator and viewer unchanged
+- [x] Docs: DATA_CONTRACTS "Match state", ARCHITECTURE, DECISIONS D-017–D-020, README
+- [x] Hardening (2026-10-13): `MatchIngestor` is the public entry point; internals private; only copies handed out (`snapshot()` complete, `live_snapshot()` without timeline, ~40× cheaper); engine copies incoming events; 7 regression tests (151 total)
+
 ## Known open items carried forward
 
 - Five registered senior players lack a verified position; eight "(Loan)" players are not selectable (see DATA_CONTRACTS.md "Known gaps").
 - PL data API is undocumented; `fetch_sources` may need updating if it changes.
 - V1 rule simplifications (no reds, penalties, corners, offsides, own goals) — see README.
 - Validator limitations: the PL "3 in-play substitution windows" rule is not checked (only the total limit); coordinates are only range-checked; knock-on issues after a rejected event are reported rather than suppressed; no correction/retraction mechanism for events.
+- State engine limitations: no corrections/retractions or out-of-order buffering (out-of-order events are rejected); the ball holder is often `null` because events do not always name one; ball coordinates stay in each event's team frame; the viewer still shows scores from event fields rather than the state (D-016).
 - The project `.venv` had no packages installed when Phase 2A was done; tests were run with the global Python 3.14 install (pydantic 2.13, pytest 9.1). Run `pip install -e ".[dev]"` inside the venv to use it.
 
 ## Recommended next task (not started)
 
-**Phase 2B — Event ingestion + Match State Engine:** consume the JSONL stream (or match file) event by event through `EventValidator`, pass only accepted events to a new state engine, and deterministically build the authoritative scoreboard, clock/period, active players, substitutions, cards and timeline. Decide how rejected events are surfaced (log/quarantine) and whether duplicate deliveries should be ignored idempotently. Exit criterion: replaying any simulated match yields the same score, lineups and timeline as the match metadata.
+**Phase 3 — Basic analytics + meaningful-event triggers:** compute documented team/player statistics (shots, shots on target, passes and completion, possession share by event count, fouls, cards) from `MatchState.timeline`, as pure functions with tests, and define transparent trigger rules (goal, saved big chance, card, substitution, score change) that say when an insight would be requested. No AI calls yet.

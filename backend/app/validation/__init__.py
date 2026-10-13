@@ -1,8 +1,10 @@
 """Event validation layer (Phase 2A).
 
 Checks that events follow the JSON contract (schema) and the match rules
-(players, substitutions, possession, shots/goals, score, lifecycle). It does
-not keep statistics or a timeline; that is the future Match State Engine.
+(players, substitutions, possession, shots/goals, score, lifecycle). It keeps
+only the minimal context needed to judge the next event, with no statistics
+or timeline; the authoritative match state is built by the Match State Engine
+(``app.state``) from the events accepted here.
 
 Public API (see validator.py for usage examples):
 

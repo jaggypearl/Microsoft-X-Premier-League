@@ -1,8 +1,8 @@
 # Data Contracts
 
-Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus the **event validation** rules and error format (Phase 2A). The Pydantic models in `backend/app/models/` are the executable definition; this document explains them. If they disagree, the code describes current behaviour — please fix whichever is wrong and record it in `docs/DECISIONS.md`.
+Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus the **event validation** rules and error format (Phase 2A) and the **match state** (Phase 2B). The Pydantic models in `backend/app/models/` are the executable definition; this document explains them. If they disagree, the code describes current behaviour — please fix whichever is wrong and record it in `docs/DECISIONS.md`.
 
-Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Compatibility policy](#compatibility-policy)
+Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Compatibility policy](#compatibility-policy)
 
 ---
 
@@ -262,8 +262,86 @@ Lookups from metadata (player → team, player → position); players on the pit
 
 ---
 
+## Match state
+
+Code: `backend/app/state/` (Phase 2B). Model: `backend/app/state/models.py` (`MatchState`, `state_schema_version: "1.0"`). The **authoritative** picture of a match so far, rebuilt only from the match metadata (who is playing) plus the events **accepted** by the validator (what happened). It is an output contract: it does not change the event contract, and no event field was added for it.
+
+### Where facts come from
+
+| Fact | Source |
+|---|---|
+| teams, names, formations, starting XIs, benches, `max_substitutions`, `data_origin` | match metadata, copied once at initialisation |
+| everything else (score, goals, status, clock, players' status, substitutions, cards, possession, timeline) | accepted events only |
+| **never copied** from metadata | `final_score`, `added_time`, seed/simulation knobs: results must come from events (the validator's `finish()` then checks `final_score` against them) |
+
+Initial state (before kickoff): `status: "not_started"`, `clock: {period: null, minute: 0, second: 0}`, score 0–0, every XI player `on_pitch`, every bench player `unused_substitute`, no goals/cards/substitutions, empty timeline, no possession.
+
+### `MatchState` fields
+
+| Field | Meaning |
+|---|---|
+| `state_schema_version` | `"1.0"` |
+| `match_id`, `data_origin` | identity; `data_origin` is `"synthetic"` for simulator output |
+| `home_team_id`, `away_team_id`, `max_substitutions` | from metadata |
+| `status` | `not_started` → `first_half` (after `kickoff`) → `halftime` (after `halftime`) → `second_half` (after `second_half_kickoff`) → `full_time` (after `full_time`) |
+| `clock` | `{period, minute, second}` of the most recent accepted event (elapsed match time, same convention as events; `period` null before kickoff). Half-time substitutions are period 2 at 45:00, as in the events. |
+| `score` | `{home, away}` from accepted `goal` events |
+| `goals` | `GoalRecord[]` in order: `event_id`, `shot_event_id`, `team_id`, `scorer_id`, `assist_player_id`, `period`, `minute`, `second`, `score_after` |
+| `teams` | `{team_id: TeamState}` — see below |
+| `players` | `{player_id: PlayerState}` for both match squads — see below |
+| `possession` | `{team_id, player_id, ball}` — see below |
+| `cards` | `CardRecord[]`: `event_id`, `team_id`, `player_id`, `card_type` (`yellow`), `foul_event_id`, `period`, `minute`, `second` |
+| `substitutions` | `SubstitutionRecord[]`: `event_id`, `team_id`, `player_in_id`, `player_out_id`, `period`, `minute`, `second` |
+| `events_applied`, `last_event_id`, `last_sequence_number` | history counters (`null` before the first event) |
+| `timeline` | every accepted event, unchanged (`MatchEvent` objects), in sequence order. **Last field** in the JSON. |
+
+`TeamState`: `team_id`, `name`, `short_name`, `side` (`home`/`away`), `formation`, `starting_xi` and `bench` (`LineupPlayer[]`, fixed from metadata), and live lists of player IDs `on_pitch` (always 11; a substitute takes the place in the list of the player they replaced), `unused_substitutes`, `substituted_on`, `substituted_off`; counters `substitutions_made`, `goals`, `yellow_cards`.
+
+`PlayerState`: `player_id`, `team_id`, `started`, `status`, `yellow_cards`, `substituted_on_event_id`, `substituted_off_event_id`. **`status` is the player's eligibility**: `on_pitch` = may take part (and may be substituted off); `unused_substitute` = may come on if the team has substitutions left (`substitutions_made < max_substitutions`); `substituted_off` = may not return.
+
+### Possession and ball
+
+`possession.team_id` is the team in possession by the contract's rules: set by `kickoff`, `second_half_kickoff` and `possession_change`; unchanged by every other in-play event; `null` after `halftime`/`full_time`.
+
+`possession.player_id` (ball holder) is filled **only when an event says who has the ball**, otherwise `null` — never guessed:
+
+| Event | Holder afterwards |
+|---|---|
+| `kickoff`, `second_half_kickoff`, `possession_change` | the event's `player_id` |
+| `pass` complete / incomplete | `recipient_id` / `null` (loose until the `possession_change`) |
+| `tackle` lost / won | the tackled player (keeps the ball) / `null` (the next `possession_change` names the winner) |
+| `foul` | `null` (free-kick taker is not in the event) |
+| `shot`, `save`, `goal` | `null` (the follow-up event says what happened) |
+| `yellow_card` | unchanged |
+| `substitution` | unchanged, or `null` if the holder was the player going off |
+| `halftime`, `full_time` | `null` |
+
+`possession.ball` (last known ball location) is `{coordinates, frame_team_id, source_event_id}`, updated from the event's location (`pass`: `end_coordinates`). Coordinates keep the event contract's team-relative frame, so `frame_team_id` says whose frame they are in (use `(100 − x, 100 − y)` for the other team). Events without coordinates leave it unchanged; it is `null` before kickoff and after `halftime`/`full_time`.
+
+### State invariants (`app.state.consistency_problems`, checked after every event in the tests)
+
+`score` = teams' `goals` = number of `GoalRecord`s per team; each team has exactly 11 different players `on_pitch`; `on_pitch` + `unused_substitutes` + `substituted_off` split the squad exactly and agree with every `PlayerState.status`; substitution counts agree (`substitutions_made`, records, `substituted_on`, `substituted_off`) and do not exceed `max_substitutions`; team, record and per-player yellow card counts agree; `events_applied` = timeline length; timeline strictly increasing by sequence number and its last event = `last_event_id`/`last_sequence_number`; the ball holder is an on-pitch player of the team in possession.
+
+### Snapshots: `MatchState` and `LiveMatchState`
+
+Consumers never receive the engine's own state object, only copies:
+
+| Call | Returns | Contents | Cost (one ~950-event match, at full time) |
+|---|---|---|---|
+| `ingestor.snapshot()` (also `ingestor.state`, `ReplayResult.state`) | `MatchState` | every field above, including `timeline` | ~15 ms, ~330 KB JSON |
+| `ingestor.live_snapshot()` | `LiveMatchState` | exactly the same fields **except `timeline`** | ~0.4 ms, ~14 KB JSON |
+
+`LiveMatchState` is meant for live consumers (scoreboard, pitch view) that read the state after every event; `MatchState` inherits from it and adds `timeline`, so for the same moment `live.model_dump_json() == full.model_dump_json(exclude={"timeline"})` (tested). Both are deterministic. Each call makes a new deep copy, so editing a snapshot cannot change the authoritative state, and `ingestor.rejected` returns a copy of the quarantine list.
+
+### Ingestion policy (`MatchIngestor`)
+
+`MatchIngestor` is the supported public entry point; its validator and engine are private (`_validator`, `_engine`). Every event goes through `EventValidator` first; the engine only ever sees accepted events, and it stores its own copy of each event, so a caller editing an event object after ingesting it cannot change the timeline. Per event the result is `applied`, `rejected` (validator issues attached; never applied; kept in `ingestor.rejected` as a quarantine list) or `duplicate`. **Duplicate** = same `event_id` and identical content to an already **applied** event: it is ignored (idempotent re-delivery) and checked *before* the validator, so a re-sent event does not break "must immediately follow" chains. Same `event_id` with different content is **not** a duplicate: the validator rejects it (`duplicate_event_id`). `MatchStateEngine` (`app.state.engine`, not exported from `app.state`) **assumes events are already validated**; called directly, it does not check football rules. As a last line of defence it raises `StateUpdateError` (and changes nothing) for an event it cannot apply safely: wrong `match_id`, `sequence_number` not after the last applied one, any event after full time, unknown team, impossible substitution.
+
+---
+
 ## Compatibility policy
 
 - `schema_version` is bumped on any change. Adding an optional field or a new event type = minor (`1.1`); removing/renaming fields or changing meaning = major (`2.0`) and needs human approval (AGENTS.md §11).
 - Consumers should reject unknown major versions rather than guessing.
+- `MatchState` has its own `state_schema_version` and follows the same rules, independently of the event `schema_version`.
 - Any new field must be added to the Pydantic model, the tests and this document in the same change.

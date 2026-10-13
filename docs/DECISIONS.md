@@ -106,3 +106,31 @@ Append new decisions at the bottom. Format: context, decision, alternatives, rat
 - **Decision:** `app.viewer` (stdlib only) formats contract models as text. It validates with `app.validation` before showing a match (refuses invalid ones unless `--force`, which marks rejected events), reuses `simulator.output.pause_seconds` for pacing and `generate_match` for `live`, and keeps **no match state**: scores shown are copied from `goal.details.score_after` / `full_time.details.score`. `--important-only` is a fixed event-type list.
 - **Alternatives:** a richer TUI library (rich/textual) — rejected for now to avoid a dependency; tracking score/stats in the viewer — rejected, that is the Match State Engine's job.
 - **Reconsider when:** the Match State Engine exists (the viewer could display its state instead of event fields), or the viewer outgrows plain text.
+
+## D-017 · 2026-10-12 · Match State Engine is its own package, fed only through the validator
+
+- **Context:** Phase 2B needs an authoritative match state built from events, independent of the simulator, ready to power the scoreboard, UI, analytics and AI layers later.
+- **Decision:** new package `backend/app/state/`. `MatchState` (Pydantic, `state_schema_version` 1.0) is built by `initial_state(metadata)` and changed only by `MatchStateEngine.apply(event)`, one small handler per event type. `MatchIngestor` is the gate: every event goes through the Phase 2A `EventValidator`; only accepted events reach the engine. The engine depends on `app.models` only; ingestion adds `app.validation`; nothing imports the simulator (tested).
+- **Alternatives:** extend the validator's `ValidationContext` into the state (rejected: it would mix "is the next event possible?" with the published record, and the context deliberately holds no statistics/timeline); let the engine re-validate everything itself (rejected: two rule implementations would drift).
+- **Trade-off:** the context and the state both track players on the pitch and the score. Accepted for now; both come from the same accepted events, and the replay tests check the state against the metadata.
+- **Reconsider when:** the duplication causes a disagreement, or a second consumer needs the validator's view.
+
+## D-018 · 2026-10-12 · What the state copies from metadata, and the ball holder is never guessed
+
+- **Decision:** the initial state copies only *who is playing* from metadata (teams, XIs, benches, substitution limit, `data_origin`). `final_score`, added time and simulation settings are **not** copied: results come only from events. The ball holder (`possession.player_id`) is set only when an event names who has the ball (kickoff taker, possession gainer, pass recipient, tackled player after a lost tackle); otherwise it is `null`. The last ball location keeps the event's team-relative coordinates plus a `frame_team_id`. Events (including the timeline) are stored as the original `MatchEvent` models; scores, coordinates and lineups reuse `Score`, `Coordinates` and `LineupPlayer`.
+- **Alternatives:** infer the free-kick taker (= fouled player) or the keeper after a catch (rejected: not stated by the event; AGENTS.md forbids invented values); convert coordinates to a single home-team frame (rejected for now: would be a second coordinate convention).
+- **Reconsider when:** the UI needs a continuous holder (it could be a clearly labelled derived field), or a shared pitch frame is agreed.
+
+## D-019 · 2026-10-12 · Ingestion: quarantine rejections, ignore exact duplicates, engine guards
+
+- **Decision:** a rejected event is never applied; `MatchIngestor` keeps it with its issues in `ingestor.rejected`. An event identical to an already-applied one (same `event_id`, same content) is a **duplicate** and is ignored *before* the validator, so re-delivery is idempotent and does not break the validator's "immediately follows" chains. A reused `event_id` with different content still goes to the validator and is rejected (`duplicate_event_id`); contract 1.0 has no corrections. The engine additionally raises `StateUpdateError` without changing anything for an event it cannot apply safely (wrong match, not after the last applied sequence, after full time, unknown team, impossible substitution). The engine mutates its state in place for speed; `snapshot()` gives deep copies.
+- **Alternatives:** let the validator reject duplicates like any other event (rejected: a re-sent shot would then cause its goal to be rejected); pure-function `apply(state, event) -> new_state` (rejected: copying a ~900-event timeline per event is quadratic).
+- **Reconsider when:** a real feed with corrections/retractions or out-of-order delivery is integrated.
+
+## D-020 · 2026-10-13 · Only copies of the state leave the engine; lightweight live snapshot
+
+- **Context:** the Phase 2B audit found that the live state object, the ingestor's engine and validator, and caller-owned event objects stored in the timeline could all be used to change the authoritative state without validation.
+- **Decision:** `MatchIngestor` is the supported entry point; its validator, engine and bookkeeping are private by convention (`_validator`, `_engine`). The engine keeps its state in `_state`, `apply()` returns nothing, and it stores a deep copy of each event. Readers get copies only: `snapshot()` / `state` (complete `MatchState`) and `live_snapshot()` (`LiveMatchState`, every field except `timeline`). `MatchState` now subclasses `LiveMatchState` (so `timeline` is the last JSON field). `MatchStateEngine` is no longer exported from `app.state`.
+- **Alternatives:** frozen/immutable Pydantic models (rejected: nested lists and dicts stay mutable, and the engine needs to update in place); read-only proxy objects (rejected: extra abstraction for a beginner-friendly codebase); a snapshot without timeline as a `MatchState` with an empty list (rejected: it would contradict `events_applied`).
+- **Trade-off:** `ingestor.state` now copies on every access (~15 ms at full time), so callers should keep the result or use `live_snapshot()` (~0.4 ms). Copying each event adds ~0.07 ms per event to ingestion. "Private" is a naming convention, not enforcement.
+- **Reconsider when:** an API layer needs to push many snapshots per second (then consider incremental diffs).
