@@ -1,6 +1,7 @@
 """Incremental analytics consuming MatchIngestor results and live snapshots."""
 
 from app.analytics.chance_creation import ChanceTracker, calculate_chance_totals
+from app.analytics.expected_metrics import apply_expected_metrics, calculate_expected_totals
 from app.analytics.models import MatchAnalyticsSnapshot, PlayerStatistics, TeamStatistics
 from app.analytics.statistics import calculate_percentages, count_event
 from app.state.ingestion import IngestResult
@@ -61,6 +62,7 @@ class AnalyticsEngine:
             team.possession_estimated_seconds += elapsed
         count_event(current, event)
         self._chances.apply(current, event)
+        apply_expected_metrics(current, event)
         current.clock = state.clock.model_copy(deep=True)
         current.score = state.score.model_copy(deep=True)
         current.status = state.status
@@ -76,4 +78,5 @@ class AnalyticsEngine:
         snapshot = self._snapshot.model_copy(deep=True)
         calculate_percentages(snapshot)
         calculate_chance_totals(snapshot)
+        calculate_expected_totals(snapshot)
         return snapshot

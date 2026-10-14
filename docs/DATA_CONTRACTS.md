@@ -1,8 +1,8 @@
 # Data Contracts
 
-Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B), **basic analytics** (Phase 3A) and **chance creation / big chances** (Phase 3B). Pydantic models in `backend/app/models/`, `backend/app/state/models.py` and `backend/app/analytics/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
+Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B), **basic analytics** (Phase 3A), **chance creation / big chances** (Phase 3B) and **heuristic xG / xA** (Phase 3C). Pydantic models in `backend/app/models/`, `backend/app/state/models.py` and `backend/app/analytics/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
 
-Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Basic analytics](#basic-analytics-phase-3a) · [Chance creation](#chance-creation-and-big-chances-phase-3b) · [Compatibility policy](#compatibility-policy)
+Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Basic analytics](#basic-analytics-phase-3a) · [Chance creation](#chance-creation-and-big-chances-phase-3b) · [xG / xA](#expected-goals-and-expected-assists-phase-3c) · [Compatibility policy](#compatibility-policy)
 
 ---
 
@@ -343,7 +343,7 @@ Consumers never receive the engine's own state object, only copies:
 
 Output models live in `backend/app/analytics/models.py`; existing event and state
 contracts are unchanged. `MatchAnalyticsSnapshot` has its own
-`analytics_schema_version` (`"1.0"` in 3A, `"1.1"` since 3B), with the compatibility policy below.
+`analytics_schema_version` (`"1.0"` in 3A, `"1.1"` in 3B, `"1.2"` since 3C), with the compatibility policy below.
 
 - Identity/context: `match_id`, `data_origin`, `status`, `clock` (existing
   `MatchClock`), `score` (existing `Score`), `processed_events`, `last_event_id`,
@@ -424,7 +424,7 @@ alongside these basic statistics; no xG/xA/momentum/probability placeholders exi
 ## Chance creation and big chances (Phase 3B)
 
 Code: `backend/app/analytics/chance_creation.py` (links and credits),
-`big_chances.py` (location heuristic). **The event contract is unchanged** (still
+`big_chances.py` (location heuristic; geometry in `geometry.py` since 3C). **The event contract is unchanged** (still
 1.0); Phase 3B only adds analytics output. `analytics_schema_version` is now
 **`"1.1"`** (additive: every 1.0 field keeps its meaning).
 
@@ -542,6 +542,7 @@ one `ChanceRecord` per accepted shot in sequence order:
 | `creator_id` | key passer or recorded assister; `null` otherwise |
 | `creating_pass_event_id` | the linked pass. For an assist, set only when the linked pass is by the recorded assister; otherwise `null` |
 | `creator_basis` | evidence for `creator_id`: `linked_pass` (a pass event in the validated chain created the shot: every key pass, and assists whose linked pass is by the assister), `recorded_assist_only` (the goal names an assister but no pass by them is linked), or `null` when there is no creator |
+| `linked_pass_event_id`, `linked_passer_id` | *(added in 3C, schema 1.2)* the verified pass→shot link itself, set when the shot is accepted, for **every** shot outcome and **whatever** the recorded assist; `null` when the chain identifies no pass (or is unknown). Equal to `creating_pass_event_id` / `creator_id` whenever `creator_basis` is `linked_pass`. This is the basis for xA. |
 | `big_chance` | `true` / `false` / `null` (unknown) |
 | `distance_to_goal_m`, `goal_angle_degrees` | the rounded values that were classified; `null` without a location |
 
@@ -560,25 +561,160 @@ simulator inconsistencies, not a too-strict link rule. They are still counted as
 assists and chances created (assists are taken as recorded, 3A), exactly once each;
 `creator_basis` makes the missing pass evidence explicit.
 
-### Implications for xG / xA (Phase 3C, not implemented)
+### Implications for xG / xA (implemented in Phase 3C, below)
 
 The records already hold what a location-based xG model needs per shot (location,
 distance, angle, outcome) and what xA needs (one creator per shot, with the pass
 event when linked). Phase 3C can consume `chances` without event-contract changes.
 
-**xA attribution rule for Phase 3C:** xA may be credited **only** from records with
-`creator_basis == "linked_pass"` (equivalently, a non-null
-`creating_pass_event_id`), to that pass's player. Records with
-`recorded_assist_only`, `unknown` or no creator carry **no xA**; never fall back to
-`creator_id` alone, or the simulator's free-kick assists would produce fabricated
-xA. Big chances stay an independent heuristic (not an xG input or target). Any xG
+**xA attribution rule (as implemented in Phase 3C):** xA is credited **only**
+from a verified pass→shot link (`linked_pass_event_id`), to that pass's player,
+independent of the shot's outcome and of the recorded assist. A recorded assist
+with no linked pass (`recorded_assist_only`), an `unknown` creator or a shot with
+no creating pass carries **no xA**; never fall back to `creator_id` alone, or the
+simulator's free-kick assists would produce fabricated xA. Big chances stay an independent heuristic (not an xG input or target). Any xG
 model fitted to simulator output would only learn the simulator's invented
 probabilities.
+
+## Expected goals and expected assists (Phase 3C)
+
+Code: `backend/app/analytics/expected_metrics.py` (model, attribution, totals) and
+`geometry.py` (shot geometry shared with the 3B big-chance rule). **The event
+contract is unchanged** (still 1.0). `analytics_schema_version` is now **`"1.2"`**
+(additive: every 1.1 field keeps its meaning).
+
+These are **heuristic estimates**: `xg_model: "location_logistic_v1"` and
+`xa_method: "linked_pass_shot_xg_sum"`. The coefficients were chosen by hand,
+**not trained or calibrated** on any historical or simulated data, and the values
+are not official Premier League/Opta xG or xA. Providers' xA methods differ
+(e.g. some credit the xG of every pass's *potential* shot); this is this
+project's definition.
+
+### xG formula
+
+```text
+distance_m, angle_radians = geometry.measure_shot(coordinates)   # unrounded
+z  = −1.75 − 0.10 × distance_m + 2.0 × angle_radians
+xG = 1 / (1 + e^(−z))
+```
+
+Geometry (same assumptions as 3B): coordinates are percentages, converted on an
+assumed **105 × 68 m** pitch; `distance_m` is to the centre of the goal;
+`angle_radians` is the angle between the directions to the two posts of a
+**7.32 m** goal (π on the goal line between the posts, 0 on the goal line outside
+them). The values are not rounded before the model (3B's published
+`distance_to_goal_m` / `goal_angle_degrees` are rounded copies for display).
+
+| Coefficient | Value | Effect |
+|---|---|---|
+| intercept | −1.75 | baseline log-odds |
+| distance | −0.10 per metre | each extra metre multiplies the scoring odds by e^−0.10 ≈ 0.90 |
+| angle | +2.0 per radian | each extra 10° of visible goal mouth multiplies the odds by e^0.349 ≈ 1.42 |
+
+Reference shots (from the code; illustrative, not targets fitted to data):
+
+| Location | Distance / angle | xG |
+|---|---|---|
+| goal line, centre (x=100, y=50) | 0.0 m / 180° | 0.989 |
+| six-yard line, centre | 5.5 m / 67.3° | 0.512 |
+| penalty spot (open play) | 11.0 m / 36.8° | 0.173 |
+| inside box, tight angle (x=96, y=37) | 9.8 m / 20.5° | 0.118 |
+| edge of box, centre | 16.5 m / 25.0° | 0.074 |
+| 25 m, centre | 25.0 m / 16.7° | 0.025 |
+| 35 m, centre | 35.0 m / 11.9° | 0.008 |
+| goal line beside the goal (x=100, y=30) | 13.6 m / 0° | 0.043 |
+
+Properties (tested): 0 < xG < 1 for every contract location; xG falls with
+distance at a fixed angle and rises with angle at a fixed distance, so moving
+towards goal along the centre line always raises it; identical coordinates give
+bit-identical xG; the shot's outcome is never an input (`estimate_xg(coordinates)`
+has no other parameter, and the module never reads `outcome`/`big_chance`), so a
+goal does **not** get xG = 1 and follow-up events cannot change a shot's xG.
+`logistic(z)` uses the overflow-safe form (`e^z / (1 + e^z)` for z < 0), and
+`xg_from_geometry` raises `ValueError` for non-finite, negative or > π inputs
+(impossible from contract coordinates). With contract bounds z lies in about
+[−12.7, 4.5], so xG never reaches exactly 0 or 1 in practice. Big chances remain
+a separate rule (they share only the geometry module).
+
+### Missing data
+
+A shot without coordinates has `xg: null` (**unavailable**, never 0) and is
+counted in `shots_xg_unavailable` for its team and shooter; xG totals exclude it.
+If that shot qualifies for xA, `xa_player_id` is still set (the creator is known)
+but `xa` is `null` and it is counted in `xa_unavailable`. Contract 1.0 requires
+shot coordinates, so these counters are 0 for every valid feed today.
+
+### xA attribution (`linked_pass_shot_xg_sum`)
+
+xA = the sum of the xG of shots **created by verified passes**, independent of
+whether the shot scores or an assist is recorded. A shot's xG is credited as xA to
+**one** player when its record has a `linked_pass_event_id` (the Phase 3B link
+rule: the most recent completed pass to the shooter, only lost tackles on them in
+between, contiguous sequence numbers); the recipient is `linked_passer_id`. It is
+set **when the shot is accepted** (the link is fully known then), so a later goal
+or save event never adds or changes xA.
+
+| Shot | xA |
+|---|---|
+| any shot (missed, saved, blocked or goal) with a verified linked pass | **yes**, to the linked passer, at the shot |
+| goal whose recorded assister made the linked pass | yes, to that player (assist and xA agree) |
+| goal with a linked pass but **no** recorded assist | **yes**, to the linked passer (who still gets no assist / chance created) |
+| goal whose recorded assister is **not** the linked passer | **yes, to the linked passer**; the recorded assister keeps the assist (`creator_basis: "recorded_assist_only"`) but gets no xA |
+| goal with a recorded assist and **no** linked pass (e.g. simulated direct free kicks) | **no** |
+| `creation: "unknown"` (gap or contradictory chain) or no creating pass | **no** |
+| goal-outcome shot whose goal event is missing or rejected | the shot's xG and xA stand (both events that support them were accepted); no goal, assist or chance created is counted |
+
+xA is never inferred from `creator_id` or the recorded assist. A team's xA is
+always ≤ its own xG.
+
+**When can a verified link exist without a matching recorded assist?** Not in
+simulator output: a 500-match audit (1,315 goals) found every linked goal (1,166)
+recorded with that same passer as assister, because the simulator credits the
+last completed pass to the scorer until possession changes (a looser rule than the
+link). It **can** happen in other contract-1.0 feeds: `assist_player_id` is
+nullable and the validator never checks it against passes. The two rows marked
+"yes, to the linked passer" exist for those feeds and are covered by regression
+tests; they change nothing for simulated matches.
+
+### Aggregation and output fields
+
+Totals are **derived from the shot records when a snapshot is published**, using
+`math.fsum` over unrounded values, so each shot's xG is counted exactly once and
+later goal/save events cannot add to it. Rounding happens only in the CLI.
+
+Added to every team **and** player: `xg` (sum over their shots that have an
+estimate), `shots_with_xg`, `shots_xg_unavailable`, `xa`, `xa_unavailable`.
+Team only: `xg_per_shot` = `xg / shots_with_xg` (`null` with no estimated shots).
+Snapshot: `xg_model`, `xa_method`, `match_xg` (home + away xG). Each
+`ChanceRecord` adds `xg`, `xa_player_id` and `xa` (= the shot's `xg` when
+credited, else `null`). JSON keeps full float precision.
+
+### Behaviour on generated data (200 matches, 4,155 shots)
+
+Mean xG per shot 0.123 (1.27 xG and 1.13 xA per team per match); shot xG ranges
+0.003–0.80. Total xG 509 vs 485 goals is a **coincidence of the simulator's
+invented probabilities, not calibration**: by region they disagree (big-chance
+shots average xG 0.345 but the simulator converts 18.9 % of them; other shots
+average ≈ 0.058 but convert 9.6 %), because the simulator's scoring probability
+barely depends on location while this model is driven by it. The coefficients
+were fixed before this check and were not adjusted afterwards.
+
+### Limitations and use by future AI commentary
+
+Location only: no body part, assist type, set piece/penalty, defensive pressure,
+keeper position or game state; the pitch size is assumed; there is no uncertainty
+interval. A calibrated model would be fitted to many labelled real shots and
+validated (e.g. calibration curves, log loss); this one has not been, and fitting
+it to simulator output would only learn the simulator. Future commentary
+(Phase 5+) should **read** `xg`, `xa`, `xg_per_shot` and the per-shot records
+instead of estimating probabilities itself, always describe them as model-based
+estimates of chance quality ("a chance worth about 0.17 xG"), never as facts or
+predictions, and treat `null` values as "not available".
 
 ## Compatibility policy
 
 - `schema_version` is bumped on any change. Adding an optional field or a new event type = minor (`1.1`); removing/renaming fields or changing meaning = major (`2.0`) and needs human approval (AGENTS.md §11).
 - Consumers should reject unknown major versions rather than guessing.
 - `MatchState` has its own `state_schema_version` and follows the same rules, independently of the event `schema_version`.
-- `MatchAnalyticsSnapshot` has its own `analytics_schema_version` under the same rules: 1.0 → 1.1 (Phase 3B) only added fields.
+- `MatchAnalyticsSnapshot` has its own `analytics_schema_version` under the same rules: 1.0 → 1.1 (Phase 3B) → 1.2 (Phase 3C) only added fields.
 - Any new field must be added to the Pydantic model, the tests and this document in the same change.

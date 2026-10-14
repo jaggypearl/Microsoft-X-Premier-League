@@ -22,6 +22,8 @@ Credits (definitions in docs/DATA_CONTRACTS.md):
 
 ``creator_basis`` records the evidence: ``linked_pass`` or, for an assist with
 no linked pass by the assister, ``recorded_assist_only`` (never xA evidence).
+``linked_pass_event_id`` / ``linked_passer_id`` keep the verified link itself for
+EVERY shot, whatever its outcome or recorded assist (the basis for xA, Phase 3C).
 """
 
 from app.analytics.big_chances import classify_big_chance
@@ -100,6 +102,8 @@ class ChanceTracker:
             big_chance=assessment.big_chance, distance_to_goal_m=assessment.distance_to_goal_m,
             goal_angle_degrees=assessment.goal_angle_degrees,
         )
+        if linked is not None:
+            record.linked_pass_event_id, record.linked_passer_id = linked.event_id, linked.player_id
         if shot.details.outcome == "goal":
             # Goals are credited from the recorded assist on the goal event.
             record.creation = "awaiting_goal_event"

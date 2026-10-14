@@ -11,7 +11,7 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 | 2B | Event ingestion + Match State Engine | ✅ 2026-10-12 |
 | 3A | Basic team and player statistics | ✅ 2026-10-13 |
 | 3B | Chance creation / big chances | ✅ 2026-10-13 |
-| 3C | xG / xA | ⬜ |
+| 3C | xG / xA (heuristic) | ✅ 2026-10-13 |
 | 3D | Momentum / win probability | ⬜ |
 | 4 | Importance detection (before a later local end-to-end slice) | ⬜ |
 | 5 | LLM-backed insight generation + verification | ⬜ |
@@ -103,6 +103,24 @@ median 0.301 s with or without the chance tracker (no measurable overhead); the
 full-time analytics snapshot copy is 0.30 ms (16 chance records, ~27 KB JSON).
 Development-machine observations, not guarantees.
 
+## Phase 3C acceptance checklist
+
+- [x] Shared unrounded shot geometry (`analytics/geometry.py`); 3B big-chance results unchanged
+- [x] xG `location_logistic_v1`: documented formula and hand-chosen coefficients, outcome-blind, bounded, overflow-safe; `null` when location is missing
+- [x] xA `linked_pass_shot_xg_sum`: xG of shots with a verified linked pass (`linked_pass_event_id`), credited to the passer at the shot whatever the outcome or recorded assist; one recipient per shot; none for recorded-assist-only or unknown creators
+- [x] Per-shot `xg`, `xa_player_id`, `xa`, `linked_pass_event_id`, `linked_passer_id`; team/player `xg`, `xa`, `shots_with_xg`, `shots_xg_unavailable`, `xa_unavailable`; team `xg_per_shot`; `match_xg`; analytics schema 1.1 → 1.2 (additive)
+- [x] Totals derived from shot records with `math.fsum` (counted once; goal/save follow-ups add nothing); unrounded in JSON, rounded only in the CLI
+- [x] Incremental = prefix replay after every event; deterministic; duplicates/rejections; snapshot isolation; state never mutated
+- [x] CLI "Expected metrics (heuristic)" section with team xG/xA, eligible/unavailable shots, xG per shot, match xG, top players; earlier output unchanged
+- [x] Tests: 57 new in `tests/test_expected_metrics.py` (model properties, edge cases, attribution rules incl. unassisted and conflicting-assister regressions, pipeline guarantees, 30 generated seeds vs the independent link oracle, CLI/JSON); the 3B schema-version pin updated 1.1 → 1.2; full suite `python -m pytest -q` — **322 passed, 0 failed**
+- [x] Pre-commit xA audit (D-026): xA follows the verified link, not `creator_basis`; identical results on simulator data (500-match check), correct for feeds where assists and links disagree
+- [x] Docs: DATA_CONTRACTS, ARCHITECTURE, DECISIONS D-025–D-026, README
+
+Local performance observation (seed 42, 926 events): full analytics replay
+median 0.306 s with xG/xA vs 0.305 s with them disabled (no measurable overhead);
+`estimate_xg` ≈ 0.5 µs per shot; full-time snapshot copy + totals 0.42 ms
+(~32 KB JSON). Development-machine observations, not guarantees.
+
 ## Known open items carried forward
 
 - Five registered senior players lack a verified position; eight "(Loan)" players are not selectable (see DATA_CONTRACTS.md "Known gaps").
@@ -113,7 +131,8 @@ Development-machine observations, not guarantees.
 - The project `.venv` had no packages installed when Phase 2A was done; tests were run with the global Python 3.14 install (pydantic 2.13, pytest 9.1). Run `pip install -e ".[dev]"` inside the venv to use it.
 
 - Chance creation (3B): the simulator records ~2 % of assists on direct free-kick goals (its remembered pass survives a foul); they are honoured as assists but flagged `creator_basis: "recorded_assist_only"` and must not carry xA. Root-cause simulator fix proposed in D-023, not applied; big chances are location-only and the simulator's conversion of them (~19 %) is unrealistically low; attacking sequences are not implemented because attacking-team recoveries after blocks/parries emit no event.
+- xG/xA (3C): heuristic, uncalibrated, location-only; the simulator's scoring barely depends on location, so simulated goals and xG disagree by region (big chances 0.345 xG vs 18.9 % scored). A simulator realism change (location-dependent scoring) would need approval and would change every seed's output.
 
 ## Recommended next task (not started)
 
-**Phase 3C — xG / xA:** agree an xG approach before coding. The Phase 3B `chances` records already provide per-shot location, distance, angle, outcome and a single creator (with pass event when linked), so no event-contract change is needed to start. Decide: model form (e.g. a documented logistic function of distance/angle with literature-based, *not* simulator-fitted, coefficients) and how to label the result as an uncalibrated estimate on synthetic data. xA attribution is already fixed: only records with `creator_basis == "linked_pass"` (DATA_CONTRACTS.md). Momentum/probability (3D) and importance detection (4) remain unstarted. No further phase is authorized by the Phase 3B task.
+**Phase 3D — Momentum / win probability:** agree definitions before coding. Inputs now available per event: score, clock, possession estimate, shots, big chances and per-shot xG. Decide: what "momentum" measures (e.g. a decaying window of xG and territory, labelled as a derived indicator), whether win probability is attempted at all without calibration data (if so, a transparent score/time/xG-based heuristic with explicit "not a forecast" labelling), and how red cards (absent from contract 1.0) are acknowledged. Importance detection (4) remains unstarted. No further phase is authorized by the Phase 3C task.

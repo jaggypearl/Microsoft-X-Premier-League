@@ -1,4 +1,4 @@
-"""Phase 3A basic statistics + Phase 3B chance creation; feed AnalyticsEngine via MatchIngestor."""
+"""Phase 3A statistics, 3B chance creation, 3C heuristic xG/xA; feed AnalyticsEngine via MatchIngestor."""
 
 from app.analytics.engine import AnalyticsEngine
 from app.analytics.models import ChanceRecord, MatchAnalyticsSnapshot, PlayerStatistics, TeamStatistics

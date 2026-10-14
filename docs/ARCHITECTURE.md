@@ -12,12 +12,13 @@ This describes what **exists today** and how it fits the target design in `AGENT
 [IMPLEMENTED] Match State Engine (Phase 2B): accepted events -> authoritative MatchState (score, players, cards, possession, timeline)
 [IMPLEMENTED] Basic team/player analytics (Phase 3A): accepted events + live state -> statistics
 [IMPLEMENTED] Chance creation + big chances (Phase 3B): pass->shot links, key passes, chances created, location heuristic
-[planned]     xG/xA (3C), momentum/probability (3D), importance detection (4)
+[IMPLEMENTED] Heuristic xG/xA (Phase 3C): location logistic xG per shot, xA from linked passes, derived totals
+[planned]     momentum/probability (3D), importance detection (4)
 [planned]     AI insight generation, verification, audience modes (Phases 5–6)
 [planned]     API + realtime delivery, frontend (Phase 7), Azure (Phase 8)
 ```
 
-## Components (Phases 1, 2A, 2B, 3A and 3B)
+## Components (Phases 1, 2A, 2B, 3A, 3B and 3C)
 
 ```text
 backend/app/
@@ -56,12 +57,14 @@ backend/app/
 │   └── cli.py, __main__.py  `python -m app.state replay|stream`
 ├── viewer/                  DEVELOPER TOOL — `python -m app.viewer live|replay`: formatting (pure text),
 │                            playback (validate + pace), cli. Reads contracts only; keeps no match state.
-└── analytics/               ANALYTICS (Phases 3A, 3B) — consumes MatchIngestor results + live state; never the simulator
-    ├── models.py            MatchAnalyticsSnapshot (schema 1.1), Team/PlayerStatistics, ChanceRecord
+└── analytics/               ANALYTICS (Phases 3A–3C) — consumes MatchIngestor results + live state; never the simulator
+    ├── models.py            MatchAnalyticsSnapshot (schema 1.2), Team/PlayerStatistics, ChanceRecord
     ├── statistics.py        3A counting rules and percentages
     ├── chance_creation.py   3B ChanceTracker: pass->shot links, key passes, assists -> chances created, big-chance credits
     ├── big_chances.py       3B location-only big-chance heuristic (pure functions, no state)
-    ├── engine.py            AnalyticsEngine: incremental consumer; calls statistics + ChanceTracker per applied event
+    ├── geometry.py          shot distance/angle (unrounded + rounded), pitch assumptions; shared by 3B and 3C
+    ├── expected_metrics.py  3C xG model, xA attribution from linked passes, totals derived from shot records
+    ├── engine.py            AnalyticsEngine: incremental consumer; calls statistics + ChanceTracker + expected metrics per applied event
     ├── replay.py            full/partial replay through MatchIngestor
     └── cli.py, __main__.py  `python -m app.analytics replay`
 ```
@@ -178,6 +181,26 @@ so no event-contract field was added and the simulator, validator and state
 engine are unchanged. Big-chance classification is a pure function of shot
 location in its own module, so a future xG model (3C) can sit beside it without
 either depending on the other. Definitions: DATA_CONTRACTS.md "Chance creation".
+
+### Expected goals and assists (Phase 3C)
+
+```text
+applied event -> ... ChanceTracker.apply (3B record for the shot / goal)
+                 -> expected_metrics.apply_expected_metrics
+                      └─ shot: record.xg = estimate_xg(coordinates)   (location only; null without one)
+                               verified linked pass (any outcome) -> record.xa_player_id / xa
+                      (goal, save and every other event: nothing; follow-ups never change xG or xA)
+snapshot() -> deep copy -> ... + calculate_expected_totals: team/player/match xG and xA = fsum over records
+```
+
+The 3B geometry moved into `geometry.py` (one implementation, unrounded for the
+model, rounded for the big-chance rule and display), so `expected_metrics` and
+`big_chances` do not depend on each other. xG/xA are written onto the existing
+per-shot records and totals are recomputed from those records on publish, which
+makes "counted exactly once" structural rather than a matter of careful
+increments; with ~20–30 shots per match this costs well under a millisecond. No
+running sums, timeline copies or state mutations were added. Definitions:
+DATA_CONTRACTS.md "Expected goals and expected assists".
 
 ## Boundaries and why they matter
 

@@ -41,6 +41,12 @@ class ContributionStatistics(StrictModel):
     big_chances_scored: int = Field(default=0, ge=0)
     big_chances_missed: int = Field(default=0, ge=0)
     big_chances_created: int = Field(default=0, ge=0, description="Big chances credited to this creator (key pass or assist).")
+    # Phase 3C (analytics schema 1.2): heuristic estimates, derived from `chances` on publish.
+    xg: float = Field(default=0.0, ge=0, description="Sum of xG over shots taken that have an estimate (unrounded).")
+    shots_with_xg: int = Field(default=0, ge=0)
+    shots_xg_unavailable: int = Field(default=0, ge=0, description="Shots without an xG estimate; xg excludes them.")
+    xa: float = Field(default=0.0, ge=0, description="Sum of xG over shots created by this player's linked passes.")
+    xa_unavailable: int = Field(default=0, ge=0, description="Linked-pass shots credited here whose xG is unavailable; xa excludes them.")
 
 
 class TeamStatistics(ContributionStatistics):
@@ -55,6 +61,7 @@ class TeamStatistics(ContributionStatistics):
         description="Non-goal shots whose creator cannot be determined (missing/rejected events); chances_created may be undercounted by this many.",
     )
     shots_big_chance_unknown: int = Field(default=0, ge=0, description="Shots without a location, so not classified.")
+    xg_per_shot: float | None = Field(default=None, ge=0, le=1, description="xg / shots_with_xg; null with no estimated shots.")
 
 
 class PlayerStatistics(ContributionStatistics):
@@ -91,15 +98,23 @@ class ChanceRecord(StrictModel):
     creating_pass_event_id: str | None = Field(default=None, description="The linked pass, when the event chain identifies it.")
     creator_basis: CreatorBasis | None = Field(
         default=None,
-        description="Evidence for creator_id: a linked pass event, or only the goal's recorded assist. Only linked_pass may carry xA.",
+        description="Evidence for creator_id: a linked pass event, or only the goal's recorded assist.",
     )
+    linked_pass_event_id: str | None = Field(
+        default=None,
+        description="The verified pass->shot link (3B rule), set at the shot for any outcome, whatever the recorded assist. Basis for xA.",
+    )
+    linked_passer_id: str | None = Field(default=None, description="Player who made linked_pass_event_id.")
     big_chance: bool | None = Field(description="null = not enough information to classify.")
     distance_to_goal_m: float | None = None
     goal_angle_degrees: float | None = None
+    xg: float | None = Field(default=None, gt=0, lt=1, description="Heuristic xG from location only; null = unavailable.")
+    xa_player_id: str | None = Field(default=None, description="xA recipient: linked_passer_id, only when a verified link exists.")
+    xa: float | None = Field(default=None, gt=0, lt=1, description="xA credited to xa_player_id (= xg); null when none or unavailable.")
 
 
 class MatchAnalyticsSnapshot(StrictModel):
-    analytics_schema_version: Literal["1.1"] = "1.1"
+    analytics_schema_version: Literal["1.2"] = "1.2"
     match_id: str
     data_origin: Literal["synthetic"]
     status: MatchStatus
@@ -114,5 +129,8 @@ class MatchAnalyticsSnapshot(StrictModel):
     possession_method: Literal["elapsed_clock_last_known_team"] = "elapsed_clock_last_known_team"
     chance_link_method: Literal["completed_pass_to_shooter"] = "completed_pass_to_shooter"
     big_chance_method: Literal["location_heuristic_v1"] = "location_heuristic_v1"
+    xg_model: Literal["location_logistic_v1"] = "location_logistic_v1"
+    xa_method: Literal["linked_pass_shot_xg_sum"] = "linked_pass_shot_xg_sum"
+    match_xg: float = Field(default=0.0, ge=0, description="Home + away xG (unrounded).")
     unavailable_context: list[str] = Field(default_factory=lambda: list(UNAVAILABLE_CHANCE_CONTEXT))
     chances: list[ChanceRecord] = Field(default_factory=list, description="One record per accepted shot, in sequence order.")
