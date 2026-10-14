@@ -1,6 +1,6 @@
 # Data Contracts
 
-Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus the **event validation** rules and error format (Phase 2A) and the **match state** (Phase 2B). The Pydantic models in `backend/app/models/` are the executable definition; this document explains them. If they disagree, the code describes current behaviour — please fix whichever is wrong and record it in `docs/DECISIONS.md`.
+Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B) and **basic analytics** (Phase 3A). Pydantic models in `backend/app/models/`, `backend/app/state/models.py` and `backend/app/analytics/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
 
 Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Compatibility policy](#compatibility-policy)
 
@@ -338,6 +338,88 @@ Consumers never receive the engine's own state object, only copies:
 `MatchIngestor` is the supported public entry point; its validator and engine are private (`_validator`, `_engine`). Every event goes through `EventValidator` first; the engine only ever sees accepted events, and it stores its own copy of each event, so a caller editing an event object after ingesting it cannot change the timeline. Per event the result is `applied`, `rejected` (validator issues attached; never applied; kept in `ingestor.rejected` as a quarantine list) or `duplicate`. **Duplicate** = same `event_id` and identical content to an already **applied** event: it is ignored (idempotent re-delivery) and checked *before* the validator, so a re-sent event does not break "must immediately follow" chains. Same `event_id` with different content is **not** a duplicate: the validator rejects it (`duplicate_event_id`). `MatchStateEngine` (`app.state.engine`, not exported from `app.state`) **assumes events are already validated**; called directly, it does not check football rules. As a last line of defence it raises `StateUpdateError` (and changes nothing) for an event it cannot apply safely: wrong `match_id`, `sequence_number` not after the last applied one, any event after full time, unknown team, impossible substitution.
 
 ---
+
+## Basic analytics (Phase 3A)
+
+Output models live in `backend/app/analytics/models.py`; existing event and state
+contracts are unchanged. `MatchAnalyticsSnapshot` has its own
+`analytics_schema_version: "1.0"`, with the compatibility policy below.
+
+- Identity/context: `match_id`, `data_origin`, `status`, `clock` (existing
+  `MatchClock`), `score` (existing `Score`), `processed_events`, `last_event_id`,
+  `last_sequence_number`. Clock, score and status come from the authoritative state.
+- `home` and `away`: `TeamStatistics`, identified by `team_id` and `name`.
+- `players`: dictionary keyed by stable player ID, for both complete match squads
+  including unused substitutes. `PlayerStatistics` adds `player_id`, `team_id`,
+  `name`, `started`, `entered_as_substitute`, `substituted_off`. Names and starting
+  status come from state metadata; substitution flags come from accepted events.
+- Every team and player includes nonnegative integer `goals`, `assists`, `shots`,
+  `shots_on_target`, `shots_off_target`, `shots_blocked`, `passes_attempted`,
+  `passes_completed`, `tackles`, `fouls_committed`, `saves`, `yellow_cards`, and
+  numeric `pass_completion_percentage` (0–100).
+- Teams additionally include `shot_conversion_percentage`, `substitutions_made`,
+  `possession_estimated_seconds`, `possession_estimate_percentage` (nullable).
+- `possession_method` is `"elapsed_clock_last_known_team"`; this is an estimate,
+  **not official possession or measured ball-in-play time**.
+
+### Counting and percentage definitions
+
+| Metric | Rule |
+|---|---|
+| Goals | Accepted goal events; published team goals equal the authoritative scoreboard |
+| Assists | Only a non-null `goal.details.assist_player_id`; no inferred assists |
+| Shots | One per `shot`; `goal` and `save` add no shots |
+| Shots on target | `shot.details.on_target` is true |
+| Shots off target | Outcome `missed` only; blocked shots are a separate category |
+| Shots blocked | Outcome `blocked`; shots = on target + off target + blocked |
+| Shot conversion | 100 × accepted goals / shots |
+| Pass attempts / completions | All `pass` events / outcome `complete` |
+| Pass completion | 100 × completed / attempted |
+| Tackles | Every `tackle`, won or lost; these are tackle attempts |
+| Fouls, saves, yellow cards | One per corresponding event, credited to the actor |
+| Substitutions | One per substitution event, not one per window |
+
+Rates are rounded to two decimals; zero shot/pass denominators yield `0.0`.
+No possession denominator yields `null` (unavailable), never an invented 50–50.
+Team/player counters use the same credit operation; saves belong to the goalkeeper,
+assists to the recorded assister. No inference from missing follow-up events: a
+saved-outcome shot adds an on-target attempt, but no save until its save event is
+accepted; similarly a goal-outcome shot adds no goal until its goal event.
+
+### Possession estimate
+
+For consecutive **accepted** snapshots in the same period, assign their elapsed
+clock difference to the possession team in the earlier snapshot. Zero-time events
+add zero. Count through halftime/full-time markers, then stop. Do not bridge periods
+(the second half resets to 45:00), unknown ownership, or the halftime interval.
+Divide each team's accumulated seconds by the sum of both teams' assigned seconds.
+First-half added time is retained. Snapshots stop at the last accepted event; no
+wall-clock extrapolation occurs. Rejected/duplicate deliveries add no time, though
+the next accepted event may close an interval spanning a rejected timestamp.
+
+The state changes ownership only at kickoffs and explicit possession changes.
+Consequently this approximation assigns stoppages, loose-ball gaps and time before
+a recorded restart to the last known team. Sparse/missing events can bias it. Exact
+ball-in-play durations and player possession cannot be reconstructed from schema 1.0.
+
+### Processing and extension
+
+Create `AnalyticsEngine(ingestor.live_snapshot())` before the first event, then
+call `consume(result, ingestor.live_snapshot())` immediately after ingestion.
+Only `applied` results update analytics. Rejected and duplicate deliveries do nothing;
+repeating the latest applied update is harmless. Missing/mismatched updates raise
+`ValueError`; they are integration errors, not a second football validator.
+Callers must pass unmodified ingestor results and their corresponding snapshots.
+Analytics never mutates those arguments. `snapshot()` returns a detached deep copy,
+following the state engine's isolation convention (nested objects remain editable
+by the recipient). It never contains or copies the historical timeline.
+
+Replay uses the same loop and the validator's existing document-shape checks.
+Results include `analytics`, `duplicates`, `rejected`, `end_issues`,
+`document_issues`, and `clean`. `--until N` stops inclusively by sequence, as in the
+state CLI; partial replay skips finish checks, and `--until 0` yields initial stats.
+No precomputed final statistics are used. Future metrics can add versioned models
+alongside these basic statistics; no xG/xA/momentum/probability placeholders exist.
 
 ## Compatibility policy
 

@@ -134,3 +134,19 @@ Append new decisions at the bottom. Format: context, decision, alternatives, rat
 - **Alternatives:** frozen/immutable Pydantic models (rejected: nested lists and dicts stay mutable, and the engine needs to update in place); read-only proxy objects (rejected: extra abstraction for a beginner-friendly codebase); a snapshot without timeline as a `MatchState` with an empty list (rejected: it would contradict `events_applied`).
 - **Trade-off:** `ingestor.state` now copies on every access (~15 ms at full time), so callers should keep the result or use `live_snapshot()` (~0.4 ms). Copying each event adds ~0.07 ms per event to ingestion. "Private" is a naming convention, not enforcement.
 - **Reconsider when:** an API layer needs to push many snapshots per second (then consider incremental diffs).
+
+## D-021 · 2026-10-13 · Basic analytics consumes ingestion results and live state
+
+- **Context:** Phase 3A requires incremental and replay statistics without coupling to the simulator or copying the timeline each event.
+- **Decision:** `AnalyticsEngine` starts from an initial `LiveMatchState`, consumes applied `IngestResult` + immediate live snapshot, and returns detached Pydantic statistics. Replay uses `MatchIngestor` and the same engine. Existing components and event schemas are unchanged. Lightweight guards detect missing/mismatched consumer updates; football validation remains upstream.
+- **Alternatives:** recompute from the complete timeline after each event (rejected: repeated historical work); embed analytics into MatchIngestor (unneeded coupling); read simulator counters (not authoritative).
+- **Trade-offs:** callers must attach before kickoff and consume every accepted event in order; reconstruction requires replay. Snapshots are isolated copies, not recursively frozen objects. All squad players are included so unused substitutes are explicit.
+- **Reconsider when:** durable consumer checkpoints or event corrections become required.
+
+## D-022 · 2026-10-13 · Explicit metric meanings and possession approximation
+
+- **Decision:** shots count only shot events; saves/goals only their accepted follow-ups; assists only recorded goal attribution. Off-target means `missed`, while `blocked` has its own counter. Tackles count attempts (won and lost). Goal totals use the authoritative scoreboard. Passing and conversion rates are percentages rounded to two decimals, zero with no attempts.
+- **Possession:** sum within-period elapsed time assigned to the previous authoritative owner, including added time and unmeasured stoppages. Never bridge the halftime reset; unknown/interval time is omitted. Publish seconds and `possession_estimate_percentage`, with a method label; null until elapsed time exists.
+- **Alternatives:** event-count possession (biased by event density and follow-up counts); exact ball-in-play possession (unsupported by schema 1.0).
+- **Trade-offs:** elapsed-clock ownership is transparent but not official possession; missing events, loose-ball periods and stoppages can bias it. No player possession estimate is invented.
+- **Reconsider when:** explicit ball-in-play/restart timestamps or licensed duration data become available. Future chance/xG/xA modeling also needs agreed definitions and additional context/calibration; Phase 3A adds no placeholders.

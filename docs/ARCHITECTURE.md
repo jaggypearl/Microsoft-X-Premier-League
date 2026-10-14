@@ -10,12 +10,13 @@ This describes what **exists today** and how it fits the target design in `AGENT
 [IMPLEMENTED] Event validation (Phase 2A): schema + match rules, full-match and incremental modes
 [DEV TOOL]    Terminal match viewer: prints a match file or a fresh simulation as text (not a pipeline stage)
 [IMPLEMENTED] Match State Engine (Phase 2B): accepted events -> authoritative MatchState (score, players, cards, possession, timeline)
-[planned]     Analytics / derived metrics, significance detection (Phase 3)
+[IMPLEMENTED] Basic team/player analytics (Phase 3A): accepted events + live state -> statistics
+[planned]     Chance creation (3B), xG/xA (3C), momentum/probability (3D), importance detection (4)
 [planned]     AI insight generation, verification, audience modes (Phases 5–6)
 [planned]     API + realtime delivery, frontend (Phase 7), Azure (Phase 8)
 ```
 
-## Components (Phases 1, 2A and 2B)
+## Components (Phases 1, 2A, 2B and 3A)
 
 ```text
 backend/app/
@@ -113,6 +114,36 @@ event ─> MatchIngestor ─> duplicate of an applied event? ── yes ──> 
 5. `replay_match_document` / `replay_match_file` run a whole saved match through the same loop (optionally stopping at a sequence number) and return the final state, rejections and end-of-match issues.
 
 The validator's `ValidationContext` and the `MatchState` track some of the same facts (players on the pitch, score). They are kept separate on purpose (see D-017): the context answers "is the next event possible?", the state is the published, richer record. Both are built from the same accepted events; the validator's `finish()` checks `metadata.final_score` against them.
+
+### Basic analytics (Phase 3A)
+
+`backend/app/analytics/` separates `models.py` (Pydantic output), `statistics.py`
+(counting and percentages), `engine.py` (incremental consumer), `replay.py`
+(validated reconstruction), and `cli.py`/`__main__.py` (terminal presentation).
+
+```text
+event -> MatchIngestor -> applied result + LiveMatchState -> AnalyticsEngine
+                      -> rejected / duplicate: no analytics update
+AnalyticsEngine.snapshot() -> detached MatchAnalyticsSnapshot -> CLI / future consumers
+```
+
+The caller attaches analytics before kickoff and supplies each applied result with
+its immediate live snapshot. The engine checks consumer ordering, but does not
+repeat football validation. The scoreboard, clock and status come from state;
+contribution counters come from events. It retains counters and the previous
+possession owner, not events or state snapshots. Snapshot copies scale with squad
+size, not timeline length. `MatchIngestor` still retains its normal authoritative
+timeline and duplicate bookkeeping; full replay also loads the match JSON in memory.
+
+Possession uses elapsed intervals within each period, attributed to the last known
+team. It is explicitly an estimate because ball-in-play/stoppage duration is absent.
+The definitions and new independent output schema are in DATA_CONTRACTS.md.
+
+Replay is the same incremental loop, using the existing document-shape validator
+and `MatchIngestor` for all events. Neither the simulator, validator, state engine
+nor terminal viewer needs modification. Later analytics can add focused calculators
+and versioned output models without moving objective facts into an LLM or changing
+this ingestion boundary. No future metric or trigger is implemented in 3A.
 
 ## Boundaries and why they matter
 

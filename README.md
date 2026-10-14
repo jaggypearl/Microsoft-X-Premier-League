@@ -2,7 +2,7 @@
 
 Microsoft × Premier League hackathon project: an interactive football-match experience that will turn a live event feed into match state, analytics and AI-assisted explanations.
 
-> **Current status: Phase 2B — Match State Engine.** The simulator, its roster data, the JSON event contract, a production event validator, a developer terminal match viewer and the authoritative Match State Engine exist. Analytics, AI insights, API and frontend are **planned, not built** (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
+> **Current status: Phase 3A — Basic Team and Player Statistics.** The simulator, roster data, event contract, validator, developer terminal viewer, authoritative Match State Engine and basic analytics exist. Advanced analytics, importance detection, AI insights, API and frontend remain **planned** (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
 
 **Every match produced by this code is fictional.** Club and player names come from the official 2026/27 Premier League squad lists, but all events, statistics and results are randomly generated. Each match file says so in `metadata.data_origin = "synthetic"` and `metadata.disclaimer`.
 
@@ -270,6 +270,63 @@ ingestor.finish()                             # end-of-match checks
 
 Exit codes: `0` every event applied and end-of-match checks passed, `1` some events were rejected (the state still reflects every accepted event), `2` could not run. The ball holder is only filled in when an event names who has the ball (otherwise `null`), and ball coordinates stay in the acting team's frame. Field-by-field contract: [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md#match-state).
 
+## Basic analytics (Phase 3A)
+
+Rebuild team and player statistics from accepted events and authoritative live
+snapshots. Analytics never reads simulator internals or changes match state.
+
+```powershell
+python -m app.analytics replay data/generated/sim_BOU_ARS_42.json
+python -m app.analytics replay data/generated/sim_BOU_ARS_42.json --json
+python -m app.analytics replay data/generated/sim_BOU_ARS_42.json --until 300
+python -m app.analytics replay --help
+python -m pytest backend/tests/test_analytics.py
+```
+
+The match file must already exist; create it with `python -m app.simulator simulate
+--seed 42` if needed. `--until` includes that sequence number, matching the state
+CLI; `--until 0` shows initial statistics. Full replay runs end-of-match checks;
+partial replay does not. Exit codes: `0` clean, `1` validation issues (accepted
+events still produce statistics), `2` unable to run. Diagnostics go to stderr;
+`--json` writes only the analytics snapshot to stdout.
+
+Statistics include goals, recorded assists, shots/on-target/off-target/blocked,
+shot conversion, pass attempts/completions/accuracy, tackle attempts, fouls,
+saves, yellow cards, substitutions and player participation. Blocked shots are
+separate from off-target shots. Goal/save follow-ups never add shots; saves count
+only from save events. Rates are `100 * successes / attempts`, rounded to two
+decimals, or zero with no attempts.
+
+**Possession is a clock-based estimate, not official possession.** Between accepted
+events within a period, elapsed seconds belong to the previous authoritative
+possession team. Added time counts; halftime and period resets do not. Unmeasured
+stoppages and loose-ball time remain assigned to the last known owner. No measured
+interval means `null`, not 50–50. Details: [analytics contract](docs/DATA_CONTRACTS.md#basic-analytics-phase-3a).
+
+Incremental use (metadata and incoming events come from the existing contract):
+
+```python
+from app.state import MatchIngestor
+from app.analytics import AnalyticsEngine, replay_match_file
+
+ingestor = MatchIngestor(metadata)
+analytics = AnalyticsEngine(ingestor.live_snapshot())  # attach before kickoff
+for event in events:
+    result = ingestor.ingest_event(event)  # or ingest_line(jsonl_line)
+    if result.status == "applied":
+        analytics.consume(result, ingestor.live_snapshot())
+    # Handle result.issues when rejected; duplicates need no analytics update.
+end_issues = ingestor.finish()
+snapshot = analytics.snapshot()  # detached copy, no timeline
+
+replay = replay_match_file("data/generated/sim_BOU_ARS_42.json")
+replay.analytics, replay.clean, replay.rejected, replay.end_issues
+```
+
+Snapshots include both squads, with unused bench players marked as not started/not
+entered. Future metrics can extend the versioned analytics output; chance creation,
+xG, xA, momentum and win probability are not implemented.
+
 ## Rosters
 
 ```powershell
@@ -286,7 +343,7 @@ Rosters are built from official Premier League sources, saved as snapshots in `d
 python -m pytest
 ```
 
-Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the Match State Engine (every sample match replayed and checked against its metadata, self-consistency after every event, rejections, duplicates), the terminal viewer (formatting, filters, pacing, invalid files) and all four CLIs.
+Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the Match State Engine (every sample match replayed and checked against its metadata, self-consistency after every event, rejections, duplicates), the terminal viewer, basic analytics (hand-authored cases and 30 generated seeds, aggregate counts, possession intervals, snapshot isolation and replay equivalence), and all five CLIs.
 
 If the project `.venv` has no packages yet, run `pip install -e ".[dev]"` inside it first (or use any Python 3.11+ that has pydantic and pytest).
 
@@ -305,6 +362,7 @@ backend/app/
   validation/                  event validator: issues, context, rules, validator, cli
   state/                       Match State Engine: models, engine, checks, ingestion, cli
   viewer/                      developer terminal viewer: formatting, playback, cli
+  analytics/                   basic statistics: models, statistics, engine, replay, cli
 backend/tests/                 pytest suite (invariants.py wraps the validator for simulator tests)
 data/teams/                    20 club roster files + manifest.json
 data/sources/premier_league_2026_27/   official source snapshots + manual_overrides.json

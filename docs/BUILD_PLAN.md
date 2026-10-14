@@ -9,8 +9,11 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 | 2A | Production event validation (schema + match rules, full-match and incremental) | ✅ 2026-10-11 |
 | 2A+ | Developer terminal match viewer (debugging tool, not a pipeline stage) | ✅ 2026-10-11 |
 | 2B | Event ingestion + Match State Engine | ✅ 2026-10-12 |
-| 3 | Basic analytics + meaningful-event triggers | ⬜ |
-| 4 | Local end-to-end slice | ⬜ |
+| 3A | Basic team and player statistics | ✅ 2026-10-13 |
+| 3B | Chance creation / big chances | ⬜ |
+| 3C | xG / xA | ⬜ |
+| 3D | Momentum / win probability | ⬜ |
+| 4 | Importance detection (before a later local end-to-end slice) | ⬜ |
 | 5 | LLM-backed insight generation + verification | ⬜ |
 | 6 | Casual / analyst / broadcast views | ⬜ |
 | 7 | UI and live delivery | ⬜ |
@@ -64,6 +67,23 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 - [x] Docs: DATA_CONTRACTS "Match state", ARCHITECTURE, DECISIONS D-017–D-020, README
 - [x] Hardening (2026-10-13): `MatchIngestor` is the public entry point; internals private; only copies handed out (`snapshot()` complete, `live_snapshot()` without timeline, ~40× cheaper); engine copies incoming events; 7 regression tests (151 total)
 
+## Phase 3A acceptance checklist
+
+- [x] Independent analytics package; Pydantic team/player/match output schema 1.0
+- [x] Goals, recorded assists, shots and outcomes, passes and accuracy, tackle attempts, fouls, saves, yellow cards, substitutions and participation
+- [x] Explicit clock-based possession estimate with unavailable initial value and documented limitations
+- [x] Incremental consumer of MatchIngestor results + authoritative live snapshots; isolated snapshots, no historical timeline copies
+- [x] Replay and CLI with text, JSON, inclusive `--until`, diagnostics and help
+- [x] Tests for counts, aggregates, rejections, duplicates, isolation, replay equivalence, CLI and 30 generated seeds
+- [x] Full suite: `python -m pytest -q` — 201 passed, 0 failures (50 analytics tests), 32.67 seconds on 2026-10-13
+- [x] Metric definitions, contracts, integration example and extension boundaries documented
+
+Local performance observation: seed 42 (926 events), five complete JSON-file
+analytics replays including ingestion/validation: median 0.293 seconds; final
+analytics snapshot copy/calculation averaged 0.171 ms across 100 calls. These are
+development-machine observations, not performance guarantees. No full timeline is
+copied by analytics; the ingestor still retains its normal history.
+
 ## Known open items carried forward
 
 - Five registered senior players lack a verified position; eight "(Loan)" players are not selectable (see DATA_CONTRACTS.md "Known gaps").
@@ -75,4 +95,4 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 
 ## Recommended next task (not started)
 
-**Phase 3 — Basic analytics + meaningful-event triggers:** compute documented team/player statistics (shots, shots on target, passes and completion, possession share by event count, fouls, cards) from `MatchState.timeline`, as pure functions with tests, and define transparent trigger rules (goal, saved big chance, card, substitution, score change) that say when an insight would be requested. No AI calls yet.
+**Phase 3B — Chance creation:** first agree on chance/big-chance definitions and what the existing event contract can support. Shots do not link directly to a creating pass, incomplete passes have no recipient, and there is no big-chance annotation, shot body part, pressure, defender/keeper positioning, or calibrated real-world outcome dataset. Do not infer those facts silently. xG/xA (3C), momentum/probability (3D) and importance detection (4) remain unstarted. No further phase is authorized by the Phase 3A task.
