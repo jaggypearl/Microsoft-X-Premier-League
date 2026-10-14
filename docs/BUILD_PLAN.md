@@ -10,7 +10,7 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 | 2A+ | Developer terminal match viewer (debugging tool, not a pipeline stage) | ✅ 2026-10-11 |
 | 2B | Event ingestion + Match State Engine | ✅ 2026-10-12 |
 | 3A | Basic team and player statistics | ✅ 2026-10-13 |
-| 3B | Chance creation / big chances | ⬜ |
+| 3B | Chance creation / big chances | ✅ 2026-10-13 |
 | 3C | xG / xA | ⬜ |
 | 3D | Momentum / win probability | ⬜ |
 | 4 | Importance detection (before a later local end-to-end slice) | ⬜ |
@@ -84,6 +84,25 @@ analytics snapshot copy/calculation averaged 0.171 ms across 100 calls. These ar
 development-machine observations, not performance guarantees. No full timeline is
 copied by analytics; the ingestor still retains its normal history.
 
+## Phase 3B acceptance checklist
+
+- [x] Data feasibility audit (DATA_CONTRACTS.md "Data feasibility"; D-023): links derivable from contract 1.0 + validator rules; no contract, simulator, validator or state change
+- [x] Key passes: linked completed pass → non-goal shot; one creator per shot, one shot per pass; pass precedes shot; unsuccessful/unrelated passes never credited
+- [x] Chances created = key passes + recorded assists, for teams and players, without double counting; unassisted goals credit nobody
+- [x] Big chances (location heuristic v1, outcome-blind): big chances, scored, missed, created; unknown when no location
+- [x] Unknown attribution explicit (`creation: "unknown"`, `shots_creator_unknown`), never a confident zero; unavailable context listed in the snapshot
+- [x] One traceable `ChanceRecord` per shot (shot, pass and goal event IDs, `creator_basis`); analytics schema 1.0 → 1.1 (additive)
+- [x] Pre-commit audit: the 10 recorded assists without a pass link (200 matches) are simulator direct-free-kick assists; counted once as assists, flagged `recorded_assist_only`, excluded from future xA by documented rule
+- [x] Incremental = prefix replay after every event; deterministic; duplicates/rejections handled; snapshots isolated; state never mutated
+- [x] CLI: chance section, chance creators, big-chance list with event IDs, unavailable context; 3A output unchanged
+- [x] Tests: 64 new in `tests/test_chance_creation.py` (hand-authored match + 30 generated seeds vs an independent oracle); full suite `python -m pytest -q` — **265 passed, 0 failed**
+- [x] Docs: DATA_CONTRACTS, ARCHITECTURE, DECISIONS D-023–D-024, README
+
+Local performance observation (seed 42, 926 events): full analytics replay
+median 0.301 s with or without the chance tracker (no measurable overhead); the
+full-time analytics snapshot copy is 0.30 ms (16 chance records, ~27 KB JSON).
+Development-machine observations, not guarantees.
+
 ## Known open items carried forward
 
 - Five registered senior players lack a verified position; eight "(Loan)" players are not selectable (see DATA_CONTRACTS.md "Known gaps").
@@ -93,6 +112,8 @@ copied by analytics; the ingestor still retains its normal history.
 - State engine limitations: no corrections/retractions or out-of-order buffering (out-of-order events are rejected); the ball holder is often `null` because events do not always name one; ball coordinates stay in each event's team frame; the viewer still shows scores from event fields rather than the state (D-016).
 - The project `.venv` had no packages installed when Phase 2A was done; tests were run with the global Python 3.14 install (pydantic 2.13, pytest 9.1). Run `pip install -e ".[dev]"` inside the venv to use it.
 
+- Chance creation (3B): the simulator records ~2 % of assists on direct free-kick goals (its remembered pass survives a foul); they are honoured as assists but flagged `creator_basis: "recorded_assist_only"` and must not carry xA. Root-cause simulator fix proposed in D-023, not applied; big chances are location-only and the simulator's conversion of them (~19 %) is unrealistically low; attacking sequences are not implemented because attacking-team recoveries after blocks/parries emit no event.
+
 ## Recommended next task (not started)
 
-**Phase 3B — Chance creation:** first agree on chance/big-chance definitions and what the existing event contract can support. Shots do not link directly to a creating pass, incomplete passes have no recipient, and there is no big-chance annotation, shot body part, pressure, defender/keeper positioning, or calibrated real-world outcome dataset. Do not infer those facts silently. xG/xA (3C), momentum/probability (3D) and importance detection (4) remain unstarted. No further phase is authorized by the Phase 3A task.
+**Phase 3C — xG / xA:** agree an xG approach before coding. The Phase 3B `chances` records already provide per-shot location, distance, angle, outcome and a single creator (with pass event when linked), so no event-contract change is needed to start. Decide: model form (e.g. a documented logistic function of distance/angle with literature-based, *not* simulator-fitted, coefficients) and how to label the result as an uncalibrated estimate on synthetic data. xA attribution is already fixed: only records with `creator_basis == "linked_pass"` (DATA_CONTRACTS.md). Momentum/probability (3D) and importance detection (4) remain unstarted. No further phase is authorized by the Phase 3B task.

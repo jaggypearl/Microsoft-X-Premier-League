@@ -1,8 +1,8 @@
 # Data Contracts
 
-Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B) and **basic analytics** (Phase 3A). Pydantic models in `backend/app/models/`, `backend/app/state/models.py` and `backend/app/analytics/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
+Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B), **basic analytics** (Phase 3A) and **chance creation / big chances** (Phase 3B). Pydantic models in `backend/app/models/`, `backend/app/state/models.py` and `backend/app/analytics/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
 
-Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Compatibility policy](#compatibility-policy)
+Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Basic analytics](#basic-analytics-phase-3a) · [Chance creation](#chance-creation-and-big-chances-phase-3b) · [Compatibility policy](#compatibility-policy)
 
 ---
 
@@ -343,7 +343,7 @@ Consumers never receive the engine's own state object, only copies:
 
 Output models live in `backend/app/analytics/models.py`; existing event and state
 contracts are unchanged. `MatchAnalyticsSnapshot` has its own
-`analytics_schema_version: "1.0"`, with the compatibility policy below.
+`analytics_schema_version` (`"1.0"` in 3A, `"1.1"` since 3B), with the compatibility policy below.
 
 - Identity/context: `match_id`, `data_origin`, `status`, `clock` (existing
   `MatchClock`), `score` (existing `Score`), `processed_events`, `last_event_id`,
@@ -421,9 +421,164 @@ state CLI; partial replay skips finish checks, and `--until 0` yields initial st
 No precomputed final statistics are used. Future metrics can add versioned models
 alongside these basic statistics; no xG/xA/momentum/probability placeholders exist.
 
+## Chance creation and big chances (Phase 3B)
+
+Code: `backend/app/analytics/chance_creation.py` (links and credits),
+`big_chances.py` (location heuristic). **The event contract is unchanged** (still
+1.0); Phase 3B only adds analytics output. `analytics_schema_version` is now
+**`"1.1"`** (additive: every 1.0 field keeps its meaning).
+
+### Data feasibility (event contract 1.0)
+
+| Need | Support | How |
+|---|---|---|
+| Shot event IDs, shooter, team | 1 · direct | `shot` envelope |
+| Shot location | 1 · direct | `shot.coordinates` (required) |
+| Shot outcome | 1 · direct | `shot.details.outcome` + `goal`/`save` follow-ups |
+| Goals and recorded assists | 1 · direct | `goal.details.assist_player_id` (nullable) |
+| Pass recipient | 1 · direct | `pass.details.recipient_id` (complete passes only) |
+| Pass directly preceding a shot | 2 · derivable | sequence order + recipient + the validator's `ball_holder_mismatch` rule (below) |
+| Player who created a non-goal shot | 2 · derivable | the linked pass's `player_id` |
+| Distance / angle to goal | 3 · heuristic | needs an **assumed** pitch size (coordinates are percentages) |
+| Big chance | 3 · heuristic | location-only rule (below); no official definition is reproducible |
+| Attacking sequences | 3 → 4 | possession spans exist, but attacking-team recoveries after a block/parry emit no event, so sequence boundaries are incomplete; **not implemented** |
+| Body part, open play / set piece / penalty, pass type (cross, through ball), defensive pressure, goalkeeper position | 4 · unsupported | not in the contract; listed in `unavailable_context` |
+
+### How a pass is linked to a shot (`chance_link_method: "completed_pass_to_shooter"`)
+
+A shot is **created by a pass** when, among accepted events:
+
+1. the most recent completed `pass` before the shot has `recipient_id` = the shooter, and
+2. every event between that pass and the shot is a **lost tackle on the shooter**
+   (`tackle.outcome = "lost"`, `tackled_player_id` = shooter — the state contract
+   says the tackled player keeps the ball), and
+3. sequence numbers from the pass to the shot are **contiguous** (no missing or
+   rejected event in between).
+
+Any other event in between — possession change, foul (free kick), card,
+substitution, save, an earlier shot — means no pass created the shot. Rule 1
+cannot be contradicted directly: the validator rejects a pass/shot right after a
+completed pass unless it is by the recipient (`ball_holder_mismatch`). Each pass
+can be linked to at most one shot (the link closes when a shot is taken) and each
+shot to at most one pass (the most recent), so there is one creator per shot.
+
+A shot's creator is **unknown** (`creation: "unknown"`, counted in the team's
+`shots_creator_unknown`) when a sequence gap lies in the chain, or a lost tackle
+names a player other than the pass recipient. Nothing is guessed in either case.
+
+### Definitions
+
+| Metric | Rule |
+|---|---|
+| Key pass | A linked pass (above) whose shot's outcome is **not** `goal`. Credited to the passer when the shot is accepted. |
+| Assist | Unchanged from 3A: only a non-null `goal.details.assist_player_id`, credited when the goal event is accepted. Never inferred from passes. |
+| Chances created | `key_passes + assists`. The two sets are disjoint (non-goal vs goal shots), so no opportunity is counted twice. A goal without a recorded assist credits nobody, even if a pass is linked to it. |
+| Big chance | A shot whose location is within **11.0 m** of the goal centre **and** sees the goal mouth at **≥ 30.0°** (see below). Credited to the shooter at the shot. |
+| Big chance scored | A big-chance shot whose `goal` event has been accepted (credited to the scorer). |
+| Big chance missed | A big-chance shot with outcome `saved`, `missed` or `blocked`. |
+| Big chance created | A big chance whose shot is credited as a key pass or assist; credited to that creator. This includes recorded assists with no linked pass (`creator_basis: "recorded_assist_only"`; 3 of 855 credits in 200 generated matches). |
+
+At a moment between a goal-outcome shot and its goal event, the shot is a big
+chance that is neither scored nor missed yet (`creation: "awaiting_goal_event"`),
+mirroring 3A's "no goal until the goal event". At full time of a clean match,
+`big_chances = big_chances_scored + big_chances_missed` (tested).
+
+Different providers define these terms differently; these are **this project's**
+definitions and are not claimed to match Opta or any official statistic.
+
+### Big-chance rule (`big_chance_method: "location_heuristic_v1"`)
+
+Inputs: the shot's coordinates only. **The shot's result is never an input**
+(`classify_big_chance(coordinates)` has no outcome parameter; tested by moving a
+goal and checking the classification is identical to the location alone).
+
+```text
+along  = (100 − x) / 100 × 105 m          # metres in front of the goal line
+across = (y − 50) / 100 × 68 m            # metres from the goal's centre line
+distance_to_goal_m = √(along² + across²)
+goal_angle_degrees = |atan2(across + 3.66, along) − atan2(across − 3.66, along)|   # between the posts (goal 7.32 m wide)
+big_chance = distance_to_goal_m ≤ 11.0  and  goal_angle_degrees ≥ 30.0
+```
+
+Both values are rounded to two decimals **before** comparing, and published, so
+any decision can be re-checked from the output. Reference points: penalty spot
+(x≈89.5, y=50) 11.0 m / 36.81° → big; centre of the six-yard line (x≈94.8, y=50)
+5.5 m / 67.28° → big; x=96, y=37: 9.79 m but only 20.46° (tight angle) → not big;
+x=75, y=50: 26.25 m / 15.87° → not big. **Assumptions:** a 105 × 68 m pitch (the contract's coordinates are
+percentages, not metres); goals are 7.32 m wide at y = 50. With no location the
+status is `null` (unknown) and counted in `shots_big_chance_unknown`; contract 1.0
+requires shot coordinates, so this only arises for future feeds.
+
+Thresholds were chosen from football geometry (penalty-spot distance; a wide
+goal-mouth view), **not tuned to simulator outcomes**. On 200 generated matches
+22.5 % of shots are big chances (2.3 per team per match), converted at 18.9 %
+versus 9.6 % for other shots. The simulator's scoring probability depends only
+weakly on distance, so this conversion gap is a property of the synthetic data,
+not evidence of real-world calibration.
+
+### Output fields (analytics schema 1.1)
+
+Added to every team **and** player (`ContributionStatistics`), all nonnegative
+integers defaulting to 0: `key_passes`, `chances_created`, `big_chances`,
+`big_chances_scored`, `big_chances_missed`, `big_chances_created`. For players,
+`big_chances*` (except `_created`) count shots they took.
+
+Added to `TeamStatistics` only: `shots_creator_unknown` (non-goal shots whose
+creator could not be determined — `chances_created` may be undercounted by up to
+this many; per-player attribution of those shots is **unavailable**, not zero) and
+`shots_big_chance_unknown`.
+
+Added to `MatchAnalyticsSnapshot`: `chance_link_method`, `big_chance_method`,
+`unavailable_context` (context the contract does not record:
+`shot_body_part`, `shot_situation`, `pass_type`, `defensive_pressure`,
+`goalkeeper_position`, `attacking_sequences`), and `chances` — **last field**,
+one `ChanceRecord` per accepted shot in sequence order:
+
+| Field | Meaning |
+|---|---|
+| `shot_event_id`, `sequence_number`, `period`, `minute`, `second`, `team_id`, `shooter_id`, `coordinates`, `outcome` | copied from the shot event |
+| `goal_event_id` | the accepted goal event, else `null` |
+| `creation` | `key_pass`, `assist`, `none` (no creating pass / no recorded assist), `unknown` (see above), `awaiting_goal_event` |
+| `creator_id` | key passer or recorded assister; `null` otherwise |
+| `creating_pass_event_id` | the linked pass. For an assist, set only when the linked pass is by the recorded assister; otherwise `null` |
+| `creator_basis` | evidence for `creator_id`: `linked_pass` (a pass event in the validated chain created the shot: every key pass, and assists whose linked pass is by the assister), `recorded_assist_only` (the goal names an assister but no pass by them is linked), or `null` when there is no creator |
+| `big_chance` | `true` / `false` / `null` (unknown) |
+| `distance_to_goal_m`, `goal_angle_degrees` | the rounded values that were classified; `null` without a location |
+
+Records are built from accepted events only; rejected and duplicate deliveries
+never create or change one. Snapshots remain detached deep copies.
+
+**Recorded assists without a pass link (audit, 200 generated matches).** 10 of 434
+recorded assists (~2.3 %) have `creator_basis: "recorded_assist_only"`. Every one
+is the same simulator pattern: completed pass to P → foul on P (sometimes a yellow
+card) → 24–48 s restart → P scores from the foul location, i.e. a **direct free-kick
+goal**. The simulator remembers the last completed pass until possession changes
+team, so the pre-foul passer is recorded as assister. In football a direct free
+kick has no assist, and 8 of the 10 fouls were inside the penalty area, where a
+penalty would be awarded (the simulator has no penalties). These are therefore
+simulator inconsistencies, not a too-strict link rule. They are still counted as
+assists and chances created (assists are taken as recorded, 3A), exactly once each;
+`creator_basis` makes the missing pass evidence explicit.
+
+### Implications for xG / xA (Phase 3C, not implemented)
+
+The records already hold what a location-based xG model needs per shot (location,
+distance, angle, outcome) and what xA needs (one creator per shot, with the pass
+event when linked). Phase 3C can consume `chances` without event-contract changes.
+
+**xA attribution rule for Phase 3C:** xA may be credited **only** from records with
+`creator_basis == "linked_pass"` (equivalently, a non-null
+`creating_pass_event_id`), to that pass's player. Records with
+`recorded_assist_only`, `unknown` or no creator carry **no xA**; never fall back to
+`creator_id` alone, or the simulator's free-kick assists would produce fabricated
+xA. Big chances stay an independent heuristic (not an xG input or target). Any xG
+model fitted to simulator output would only learn the simulator's invented
+probabilities.
+
 ## Compatibility policy
 
 - `schema_version` is bumped on any change. Adding an optional field or a new event type = minor (`1.1`); removing/renaming fields or changing meaning = major (`2.0`) and needs human approval (AGENTS.md §11).
 - Consumers should reject unknown major versions rather than guessing.
 - `MatchState` has its own `state_schema_version` and follows the same rules, independently of the event `schema_version`.
+- `MatchAnalyticsSnapshot` has its own `analytics_schema_version` under the same rules: 1.0 → 1.1 (Phase 3B) only added fields.
 - Any new field must be added to the Pydantic model, the tests and this document in the same change.

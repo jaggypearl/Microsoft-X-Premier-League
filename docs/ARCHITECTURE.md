@@ -11,12 +11,13 @@ This describes what **exists today** and how it fits the target design in `AGENT
 [DEV TOOL]    Terminal match viewer: prints a match file or a fresh simulation as text (not a pipeline stage)
 [IMPLEMENTED] Match State Engine (Phase 2B): accepted events -> authoritative MatchState (score, players, cards, possession, timeline)
 [IMPLEMENTED] Basic team/player analytics (Phase 3A): accepted events + live state -> statistics
-[planned]     Chance creation (3B), xG/xA (3C), momentum/probability (3D), importance detection (4)
+[IMPLEMENTED] Chance creation + big chances (Phase 3B): pass->shot links, key passes, chances created, location heuristic
+[planned]     xG/xA (3C), momentum/probability (3D), importance detection (4)
 [planned]     AI insight generation, verification, audience modes (Phases 5–6)
 [planned]     API + realtime delivery, frontend (Phase 7), Azure (Phase 8)
 ```
 
-## Components (Phases 1, 2A, 2B and 3A)
+## Components (Phases 1, 2A, 2B, 3A and 3B)
 
 ```text
 backend/app/
@@ -53,8 +54,16 @@ backend/app/
 │   ├── checks.py            consistency_problems(state): the state agrees with itself
 │   ├── ingestion.py         MatchIngestor (public entry point): validator gate -> engine; quarantine, duplicates; snapshots; replay helpers
 │   └── cli.py, __main__.py  `python -m app.state replay|stream`
-└── viewer/                  DEVELOPER TOOL — `python -m app.viewer live|replay`: formatting (pure text),
-                             playback (validate + pace), cli. Reads contracts only; keeps no match state.
+├── viewer/                  DEVELOPER TOOL — `python -m app.viewer live|replay`: formatting (pure text),
+│                            playback (validate + pace), cli. Reads contracts only; keeps no match state.
+└── analytics/               ANALYTICS (Phases 3A, 3B) — consumes MatchIngestor results + live state; never the simulator
+    ├── models.py            MatchAnalyticsSnapshot (schema 1.1), Team/PlayerStatistics, ChanceRecord
+    ├── statistics.py        3A counting rules and percentages
+    ├── chance_creation.py   3B ChanceTracker: pass->shot links, key passes, assists -> chances created, big-chance credits
+    ├── big_chances.py       3B location-only big-chance heuristic (pure functions, no state)
+    ├── engine.py            AnalyticsEngine: incremental consumer; calls statistics + ChanceTracker per applied event
+    ├── replay.py            full/partial replay through MatchIngestor
+    └── cli.py, __main__.py  `python -m app.analytics replay`
 ```
 
 ### Data flow for one simulation
@@ -144,6 +153,31 @@ and `MatchIngestor` for all events. Neither the simulator, validator, state engi
 nor terminal viewer needs modification. Later analytics can add focused calculators
 and versioned output models without moving objective facts into an LLM or changing
 this ingestion boundary. No future metric or trigger is implemented in 3A.
+
+### Chance creation and big chances (Phase 3B)
+
+```text
+applied event -> AnalyticsEngine.consume -> statistics.count_event      (3A counters)
+                                         -> ChanceTracker.apply        (3B)
+                                              ├─ completed pass: remember it as the "open" pass
+                                              ├─ lost tackle on its recipient: keep it open
+                                              ├─ sequence gap / contradiction: creator unknown
+                                              ├─ shot: ChanceRecord + big_chances.classify_big_chance(coordinates)
+                                              │        non-goal + open pass to shooter -> key pass
+                                              ├─ goal: recorded assist -> assist (+ pass link if same passer)
+                                              └─ anything else: close the open pass
+snapshot() -> deep copy -> percentages (3A) + chances_created = key_passes + assists (3B)
+```
+
+`ChanceTracker` lives inside `AnalyticsEngine` and keeps only constant-size link
+state plus an index of this match's shot records (about 20–30), never the
+timeline. It mutates only the engine's private snapshot; the authoritative state
+and the ingestor's results are read-only inputs. The link rule uses facts the
+validator already enforces (`ball_holder_mismatch`, contiguous sequence numbers),
+so no event-contract field was added and the simulator, validator and state
+engine are unchanged. Big-chance classification is a pure function of shot
+location in its own module, so a future xG model (3C) can sit beside it without
+either depending on the other. Definitions: DATA_CONTRACTS.md "Chance creation".
 
 ## Boundaries and why they matter
 

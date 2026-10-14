@@ -2,7 +2,7 @@
 
 Microsoft × Premier League hackathon project: an interactive football-match experience that will turn a live event feed into match state, analytics and AI-assisted explanations.
 
-> **Current status: Phase 3A — Basic Team and Player Statistics.** The simulator, roster data, event contract, validator, developer terminal viewer, authoritative Match State Engine and basic analytics exist. Advanced analytics, importance detection, AI insights, API and frontend remain **planned** (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
+> **Current status: Phase 3B — Chance Creation & Big Chances.** The simulator, roster data, event contract, validator, developer terminal viewer, authoritative Match State Engine, basic analytics and chance-creation analytics exist. Advanced analytics, importance detection, AI insights, API and frontend remain **planned** (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
 
 **Every match produced by this code is fictional.** Club and player names come from the official 2026/27 Premier League squad lists, but all events, statistics and results are randomly generated. Each match file says so in `metadata.data_origin = "synthetic"` and `metadata.disclaimer`.
 
@@ -324,8 +324,39 @@ replay.analytics, replay.clean, replay.rejected, replay.end_issues
 ```
 
 Snapshots include both squads, with unused bench players marked as not started/not
-entered. Future metrics can extend the versioned analytics output; chance creation,
-xG, xA, momentum and win probability are not implemented.
+entered. xG, xA, momentum and win probability are not implemented.
+
+## Chance creation and big chances (Phase 3B)
+
+The same `python -m app.analytics replay` commands (text, `--json`, `--until`)
+now also report, per team and player:
+
+- **Key passes** — a completed pass directly creating a shot that did **not**
+  score. "Directly" means the shooter is the pass recipient and nothing but a
+  lost tackle on them happened in between (validated events, contiguous sequence
+  numbers). Fouls/free kicks, regains, rebounds and saves break the link.
+- **Chances created** = key passes + recorded assists (assists are never
+  inferred; unassisted goals credit nobody).
+- **Big chances**, scored, missed and created — a **simulated location heuristic**
+  (within 11 m of goal and at least 30° of goal mouth on an assumed 105 × 68 m
+  pitch), never using whether the shot scored. Not an official Premier League/Opta
+  statistic.
+
+```powershell
+python -m app.analytics replay data/generated/sim_BOU_ARS_42.json          # adds a "Chance creation" section
+python -m app.analytics replay data/generated/sim_BOU_ARS_42.json --json   # adds counters + a "chances" list
+python -m pytest backend/tests/test_chance_creation.py
+```
+
+Every shot gets a traceable record in `snapshot.chances`: shot/goal/pass event
+IDs, creator, `creation` (`key_pass`, `assist`, `none`, `unknown`,
+`awaiting_goal_event`), `creator_basis` (`linked_pass` or
+`recorded_assist_only`), distance, angle and big-chance status. If a missing or
+rejected event breaks a chain, the creator is `unknown` and counted in the team's
+`shots_creator_unknown` instead of being guessed. Body part, set-piece/penalty
+context, pass type, pressure, keeper position and attacking sequences are not in
+the event contract and are listed as unavailable. Full definitions and the
+geometry: [chance contract](docs/DATA_CONTRACTS.md#chance-creation-and-big-chances-phase-3b).
 
 ## Rosters
 
@@ -343,7 +374,7 @@ Rosters are built from official Premier League sources, saved as snapshots in `d
 python -m pytest
 ```
 
-Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the Match State Engine (every sample match replayed and checked against its metadata, self-consistency after every event, rejections, duplicates), the terminal viewer, basic analytics (hand-authored cases and 30 generated seeds, aggregate counts, possession intervals, snapshot isolation and replay equivalence), and all five CLIs.
+Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the Match State Engine (every sample match replayed and checked against its metadata, self-consistency after every event, rejections, duplicates), the terminal viewer, basic analytics (hand-authored cases and 30 generated seeds, aggregate counts, possession intervals, snapshot isolation and replay equivalence), chance creation and big chances (hand-authored match plus 30 generated seeds checked against an independent link oracle), and all five CLIs.
 
 If the project `.venv` has no packages yet, run `pip install -e ".[dev]"` inside it first (or use any Python 3.11+ that has pydantic and pytest).
 
@@ -362,7 +393,7 @@ backend/app/
   validation/                  event validator: issues, context, rules, validator, cli
   state/                       Match State Engine: models, engine, checks, ingestion, cli
   viewer/                      developer terminal viewer: formatting, playback, cli
-  analytics/                   basic statistics: models, statistics, engine, replay, cli
+  analytics/                   statistics + chance creation: models, statistics, chance_creation, big_chances, engine, replay, cli
 backend/tests/                 pytest suite (invariants.py wraps the validator for simulator tests)
 data/teams/                    20 club roster files + manifest.json
 data/sources/premier_league_2026_27/   official source snapshots + manual_overrides.json
@@ -380,3 +411,4 @@ data/generated/                simulator output (git-ignored)
 - The half-time interval is not paused during real-time playback.
 - Some registered players are excluded for lack of verified data (see the data contract doc).
 - The validator checks the total substitution limit but not the Premier League "three in-play windows" rule, and only range-checks coordinates.
+- Chance analytics: big chances use location only (no body part, set piece, pressure or keeper position) and an assumed pitch size; the simulator converts big chances far less often than real football; ~2 % of simulated assists are on direct free-kick goals (a simulator quirk); they count as assists but are flagged `recorded_assist_only` and have no linked pass event.

@@ -1,5 +1,6 @@
 """Incremental analytics consuming MatchIngestor results and live snapshots."""
 
+from app.analytics.chance_creation import ChanceTracker, calculate_chance_totals
 from app.analytics.models import MatchAnalyticsSnapshot, PlayerStatistics, TeamStatistics
 from app.analytics.statistics import calculate_percentages, count_event
 from app.state.ingestion import IngestResult
@@ -30,6 +31,7 @@ class AnalyticsEngine:
             },
         )
         self._possession_team_id: str | None = None
+        self._chances = ChanceTracker()
 
     def consume(self, result: IngestResult, state: LiveMatchState) -> None:
         """Consume an unmodified result and its post-ingestion state snapshot.
@@ -58,6 +60,7 @@ class AnalyticsEngine:
             team = current.home if self._possession_team_id == current.home.team_id else current.away
             team.possession_estimated_seconds += elapsed
         count_event(current, event)
+        self._chances.apply(current, event)
         current.clock = state.clock.model_copy(deep=True)
         current.score = state.score.model_copy(deep=True)
         current.status = state.status
@@ -72,4 +75,5 @@ class AnalyticsEngine:
         """Return a detached deep copy; later events or caller edits cannot alter it."""
         snapshot = self._snapshot.model_copy(deep=True)
         calculate_percentages(snapshot)
+        calculate_chance_totals(snapshot)
         return snapshot

@@ -4,7 +4,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from app.analytics.models import MatchAnalyticsSnapshot
+from app.analytics import big_chances
+from app.analytics.models import ChanceRecord, MatchAnalyticsSnapshot
 from app.analytics.replay import replay_match_file
 
 
@@ -41,11 +42,70 @@ def summarise(snapshot: MatchAnalyticsSnapshot) -> str:
             f"{player.passes_completed}/{player.passes_attempted} passes "
             f"({player.pass_completion_percentage:.2f}%), {player.yellow_cards} yellow"
         )
+    lines.extend(summarise_chances(snapshot))
     return "\n".join(lines)
 
 
+def describe_chance(snapshot: MatchAnalyticsSnapshot, chance: ChanceRecord) -> str:
+    """One big chance, with the events that support it (sequence numbers)."""
+    shooter = snapshot.players[chance.shooter_id].name
+    result = chance.outcome
+    if chance.outcome == "goal" and chance.goal_event_id is None:
+        result = "goal (awaiting goal event)"
+    if chance.creator_id is not None:
+        source = f"pass {chance.creating_pass_event_id}" if chance.creating_pass_event_id else "no linked pass event"
+        created = f"created by {snapshot.players[chance.creator_id].name} ({chance.creation.replace('_', ' ')}, {source})"
+    else:
+        created = {"none": "no creator", "unknown": "creator unknown", "awaiting_goal_event": "creator pending goal event"}[chance.creation]
+    location = (
+        "no location" if chance.distance_to_goal_m is None
+        else f"{chance.distance_to_goal_m:.1f} m, {chance.goal_angle_degrees:.1f} deg"
+    )
+    return (
+        f"    #{chance.sequence_number} {chance.period}H {chance.minute:02d}:{chance.second:02d} "
+        f"{shooter} ({chance.team_id}) {location} - {result}; {created}"
+    )
+
+
+def summarise_chances(snapshot: MatchAnalyticsSnapshot) -> list[str]:
+    """Phase 3B section: chance creation and big chances."""
+    home, away = snapshot.home, snapshot.away
+    lines = [f"  {'Chance creation':<35} {home.team_id:>12} {away.team_id:>12}"]
+    rows = [
+        ("Key passes", lambda t: str(t.key_passes)),
+        ("Chances created (KP + assists)", lambda t: str(t.chances_created)),
+        ("Big chances (scored / missed)", lambda t: f"{t.big_chances} ({t.big_chances_scored} / {t.big_chances_missed})"),
+        ("Big chances created", lambda t: str(t.big_chances_created)),
+        ("Shots: creator / big chance unknown", lambda t: f"{t.shots_creator_unknown} / {t.shots_big_chance_unknown}"),
+    ]
+    lines.extend(f"  {label:<35} {render(home):>12} {render(away):>12}" for label, render in rows)
+    lines.append("  Key pass = completed pass linked to a shot that did not score; assists as recorded on goals.")
+    lines.append(
+        f"  Big chance = simulated location heuristic (<= {big_chances.MAX_DISTANCE_M:g} m and >= "
+        f"{big_chances.MIN_GOAL_ANGLE_DEGREES:g} deg goal angle, assumed {big_chances.PITCH_LENGTH_M:g}x"
+        f"{big_chances.PITCH_WIDTH_M:g} m pitch); not an official Premier League/Opta statistic."
+    )
+    if home.shots_creator_unknown or away.shots_creator_unknown:
+        lines.append("  WARNING: some shots have an unknown creator; chances created may be undercounted.")
+    creators = sorted(
+        (p for p in snapshot.players.values() if p.chances_created),
+        key=lambda p: (-p.chances_created, -p.big_chances_created, p.name),
+    )
+    lines.append("  Chance creators:" if creators else "  Chance creators: none yet")
+    for player in creators:
+        lines.append(
+            f"    {player.name} ({player.team_id}): {player.chances_created} chances created "
+            f"({player.key_passes} key passes, {player.assists} assists), {player.big_chances_created} big chances created"
+        )
+    big = [chance for chance in snapshot.chances if chance.big_chance]
+    lines.append("  Big chances:" if big else "  Big chances: none yet")
+    lines.extend(describe_chance(snapshot, chance) for chance in big)
+    lines.append(f"  Unavailable (not in event contract 1.0): {', '.join(snapshot.unavailable_context)}")
+    return lines
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m app.analytics", description="Phase 3A: deterministic team and player statistics.")
+    parser = argparse.ArgumentParser(prog="python -m app.analytics", description="Phases 3A-3B: deterministic team/player statistics, chance creation and big chances.")
     commands = parser.add_subparsers(dest="command", required=True)
     replay = commands.add_parser("replay", help="Rebuild statistics from a complete match JSON file.")
     replay.add_argument("path", type=Path)

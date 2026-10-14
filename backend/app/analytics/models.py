@@ -5,8 +5,19 @@ from typing import Literal
 from pydantic import Field
 
 from app.models.common import StrictModel
-from app.models.events import Score
+from app.models.events import Coordinates, Score
 from app.state.models import MatchClock, MatchStatus
+
+# Context that football providers use for chance analysis but event contract 1.0
+# does not record. Published so consumers (and later AI layers) never claim it.
+UNAVAILABLE_CHANCE_CONTEXT = [
+    "shot_body_part",        # header / foot
+    "shot_situation",        # open play / set piece / penalty / counter-attack
+    "pass_type",             # cross / through ball / cut-back
+    "defensive_pressure",
+    "goalkeeper_position",
+    "attacking_sequences",   # attacking-team recoveries after blocks/parries are not emitted
+]
 
 
 class ContributionStatistics(StrictModel):
@@ -23,6 +34,13 @@ class ContributionStatistics(StrictModel):
     fouls_committed: int = Field(default=0, ge=0)
     saves: int = Field(default=0, ge=0)
     yellow_cards: int = Field(default=0, ge=0)
+    # Phase 3B (analytics schema 1.1). Definitions: docs/DATA_CONTRACTS.md.
+    key_passes: int = Field(default=0, ge=0, description="Linked completed passes before shots that did not become goals.")
+    chances_created: int = Field(default=0, ge=0, description="key_passes + recorded assists.")
+    big_chances: int = Field(default=0, ge=0, description="Shots taken that the location heuristic classes as big chances.")
+    big_chances_scored: int = Field(default=0, ge=0)
+    big_chances_missed: int = Field(default=0, ge=0)
+    big_chances_created: int = Field(default=0, ge=0, description="Big chances credited to this creator (key pass or assist).")
 
 
 class TeamStatistics(ContributionStatistics):
@@ -32,6 +50,11 @@ class TeamStatistics(ContributionStatistics):
     substitutions_made: int = Field(default=0, ge=0)
     possession_estimated_seconds: int = Field(default=0, ge=0)
     possession_estimate_percentage: float | None = Field(default=None, ge=0, le=100)
+    shots_creator_unknown: int = Field(
+        default=0, ge=0,
+        description="Non-goal shots whose creator cannot be determined (missing/rejected events); chances_created may be undercounted by this many.",
+    )
+    shots_big_chance_unknown: int = Field(default=0, ge=0, description="Shots without a location, so not classified.")
 
 
 class PlayerStatistics(ContributionStatistics):
@@ -43,8 +66,40 @@ class PlayerStatistics(ContributionStatistics):
     substituted_off: bool = False
 
 
+ChanceCreation = Literal["key_pass", "assist", "none", "unknown", "awaiting_goal_event"]
+# linked_pass: a pass event in the validated chain created the shot.
+# recorded_assist_only: the goal names an assister, but no pass by them is linked
+# (in simulator output: direct free-kick goals after a foul).
+CreatorBasis = Literal["linked_pass", "recorded_assist_only"]
+
+
+class ChanceRecord(StrictModel):
+    """One accepted shot: who created it and whether it was a big chance."""
+
+    shot_event_id: str
+    sequence_number: int = Field(ge=1)
+    period: Literal[1, 2]
+    minute: int = Field(ge=0)
+    second: int = Field(ge=0, le=59)
+    team_id: str
+    shooter_id: str
+    coordinates: Coordinates | None
+    outcome: Literal["goal", "saved", "missed", "blocked"]
+    goal_event_id: str | None = Field(default=None, description="Set once the shot's goal event is accepted.")
+    creation: ChanceCreation
+    creator_id: str | None = Field(default=None, description="Key passer or recorded assister; null otherwise.")
+    creating_pass_event_id: str | None = Field(default=None, description="The linked pass, when the event chain identifies it.")
+    creator_basis: CreatorBasis | None = Field(
+        default=None,
+        description="Evidence for creator_id: a linked pass event, or only the goal's recorded assist. Only linked_pass may carry xA.",
+    )
+    big_chance: bool | None = Field(description="null = not enough information to classify.")
+    distance_to_goal_m: float | None = None
+    goal_angle_degrees: float | None = None
+
+
 class MatchAnalyticsSnapshot(StrictModel):
-    analytics_schema_version: Literal["1.0"] = "1.0"
+    analytics_schema_version: Literal["1.1"] = "1.1"
     match_id: str
     data_origin: Literal["synthetic"]
     status: MatchStatus
@@ -57,3 +112,7 @@ class MatchAnalyticsSnapshot(StrictModel):
     last_event_id: str | None = None
     last_sequence_number: int | None = None
     possession_method: Literal["elapsed_clock_last_known_team"] = "elapsed_clock_last_known_team"
+    chance_link_method: Literal["completed_pass_to_shooter"] = "completed_pass_to_shooter"
+    big_chance_method: Literal["location_heuristic_v1"] = "location_heuristic_v1"
+    unavailable_context: list[str] = Field(default_factory=lambda: list(UNAVAILABLE_CHANCE_CONTEXT))
+    chances: list[ChanceRecord] = Field(default_factory=list, description="One record per accepted shot, in sequence order.")
