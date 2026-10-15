@@ -183,3 +183,31 @@ Append new decisions at the bottom. Format: context, decision, alternatives, rat
 - **Trade-offs:** derived totals cost a pass over ~30 records per snapshot (≈0.1 ms); team xG equals the fsum of its shots, while the sum of player totals can differ in the last float bit (tested with 1e-12 tolerance).
 - **Reconsider when:** an explicit shot-creation field exists in a real feed, or a "potential xA" (every pass) definition is wanted.
 
+
+
+## D-027 - 2026-10-14 - Decaying pressure separate from outcome probability
+
+- Decision: schema 1.3 adds a 300-second linear-decay pressure window with shot
+  weight 1 + on-target indicator + 4*xG, attacking forward pass weight 0.25,
+  attacking-third won tackle weight 0.5, and score 100*(H-A)/(H+A+5).
+  Follow-up goals/saves/recoveries add zero. Reset at period change, retain
+  decayed values at end markers. No wall-clock updates.
+- Rationale: transparent recent pressure, bounded, symmetric, neutral after quiet
+  play. Dividing by H+A alone would preserve extreme scores as evidence fades.
+- Tradeoff: arbitrary weights and event-density bias; halftime reset is a policy,
+  not a claim about measured fatigue or psychology. Reconsider with richer feeds.
+
+## D-028 - 2026-10-14 - Equal-strength Poisson baseline with unknown added time
+
+- Decision: independent Poisson remaining goals at 1.35 per team per 90 minutes;
+  score/time/status only, equal strengths and no home advantage. Adaptive tail
+  bound 1e-14 per marginal, normalize joint mass, exact outcome at full-time.
+  Added time is not announced in contract 1.0: first-half overtime leaves 45
+  minutes for the second half; second-half remaining time has a 60-second live
+  floor. Never read future metadata. Cache bounded to 512 immutable results.
+- Alternatives: momentum-adjusted rates (unjustified calibration); zero remaining
+  at 90:00 (false certainty during live stoppage time); using simulator planned
+  durations (future leakage); training a model (outside scope).
+- Tradeoff: probabilities plateau from 89:00 until score changes or full-time.
+  This is a heuristic residual-time assumption, not a known stoppage duration.
+  Reconsider with an approved announcement contract and licensed calibration data.

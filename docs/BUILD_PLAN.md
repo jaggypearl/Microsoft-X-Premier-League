@@ -12,7 +12,7 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 | 3A | Basic team and player statistics | ✅ 2026-10-13 |
 | 3B | Chance creation / big chances | ✅ 2026-10-13 |
 | 3C | xG / xA (heuristic) | ✅ 2026-10-13 |
-| 3D | Momentum / win probability | ⬜ |
+| 3D | Momentum / win probability | Complete 2026-10-14 |
 | 4 | Importance detection (before a later local end-to-end slice) | ⬜ |
 | 5 | LLM-backed insight generation + verification | ⬜ |
 | 6 | Casual / analyst / broadcast views | ⬜ |
@@ -133,6 +133,49 @@ median 0.306 s with xG/xA vs 0.305 s with them disabled (no measurable overhead)
 - Chance creation (3B): the simulator records ~2 % of assists on direct free-kick goals (its remembered pass survives a foul); they are honoured as assists but flagged `creator_basis: "recorded_assist_only"` and must not carry xA. Root-cause simulator fix proposed in D-023, not applied; big chances are location-only and the simulator's conversion of them (~19 %) is unrealistically low; attacking sequences are not implemented because attacking-team recoveries after blocks/parries emit no event.
 - xG/xA (3C): heuristic, uncalibrated, location-only; the simulator's scoring barely depends on location, so simulated goals and xG disagree by region (big chances 0.345 xG vs 18.9 % scored). A simulator realism change (location-dependent scoring) would need approval and would change every seed's output.
 
+## Phase 3D acceptance checklist
+
+- [x] Modular `momentum.py` and `win_probability.py`; only accepted events and authoritative live state
+- [x] 300-second linearly decaying pressure window; explicit shot/pass/tackle weights; no goal/save follow-up double count
+- [x] Equal-strength independent Poisson model; bounded adaptive tails and normalized probabilities; exact full-time result
+- [x] Period resets, added-time policy, missing context, rejection/duplicate invariance, deterministic replay and detached snapshots
+- [x] Analytics schema 1.3 and CLI estimates; previous statistics preserved; event contract, simulator and state engine unchanged
+- [x] 95 new tests, including independent window checks over 30 generated matches; existing version pins updated only
+- [x] Full suite: `python -m pytest -q` - **417 passed, 0 failed**, 85.25 seconds (2026-10-14)
+- [x] Actual module CLI runs: seed 42 JSON through sequence 300 and seed 7 full text; zero rejections/duplicates
+- [x] README, architecture, data contracts and decisions D-027/D-028 updated
+
+### Performance and examples
+
+Seed 42, 926 events, local Python; seven replay runs, median wall time, generation
+excluded. Phase 3C before edits: model replay 0.29449 s. Phase 3D after tests
+finished: model replay 0.31824 s (**+8.1%, +23.7 ms**); JSON-file replay 0.35041 s.
+The earlier recorded 3C file benchmark was on a different run/day, so it is not
+used as a controlled comparison. No whole-timeline scan was introduced.
+
+Per-event calculator means (median of seven runs over prebuilt accepted contexts,
+probability cache cleared at each run): momentum **2.50 us**, probability
+**19.51 us**. Final snapshot copy/calculation **0.464 ms** (500 calls); JSON
+serialization alone **0.115 ms**, vs pre-change **0.109 ms** (+6%). Small local
+measurements vary by machine/load; these are observations, not guarantees.
+The local benchmark script is `data/generated/benchmark_phase3d.py` (ignored,
+alongside generated fixtures). Run with `PYTHONPATH=backend` or the installed app.
+
+| Seed / fixture | Position | Score | Momentum | Home / away pressure | Home / draw / away probability |
+|---|---|---|---|---|---|
+| 42 BOU-ARS | sequence 300, 29:30 | 0-0 | +4.59 | 0.519 / 0.254 | 33.64% / 32.72% / 33.64% |
+| 42 BOU-ARS | full-time, 97:00 | 1-0 | -11.86 | 1.197 / 2.191 | 100% / 0% / 0% |
+| 7 HUL-BRE | sequence 300, 30:00 | 0-0 | +7.59 | 1.326 / 0.786 | 33.56% / 32.89% / 33.56% |
+| 7 HUL-BRE | full-time, 95:02 | 1-1 | -11.96 | 0.911 / 1.837 | 0% / 100% / 0% |
+
+Limitations: uncalibrated weights/rates, event-density sensitivity, period-local
+pressure reset, no real team strengths, no actual added-time forecast. Probability
+uses a 60-second live floor and plateaus from 89:00 unless score changes. Quiet
+period decay is observed only at subsequent accepted match-clock updates.
+
 ## Recommended next task (not started)
 
-**Phase 3D — Momentum / win probability:** agree definitions before coding. Inputs now available per event: score, clock, possession estimate, shots, big chances and per-shot xG. Decide: what "momentum" measures (e.g. a decaying window of xG and territory, labelled as a derived indicator), whether win probability is attempted at all without calibration data (if so, a transparent score/time/xG-based heuristic with explicit "not a forecast" labelling), and how red cards (absent from contract 1.0) are acknowledged. Importance detection (4) remains unstarted. No further phase is authorized by the Phase 3C task.
+**Phase 4 - Importance detection:** the complete Phase 3 Analytics Engine is ready
+as a deterministic input boundary. Agree transparent trigger rules and thresholds
+using score, chance quality, pressure and outcome estimates with their version
+and uncertainty labels. No Phase 4 implementation is authorized or started here.

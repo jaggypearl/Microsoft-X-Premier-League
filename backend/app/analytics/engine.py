@@ -4,6 +4,8 @@ from app.analytics.chance_creation import ChanceTracker, calculate_chance_totals
 from app.analytics.expected_metrics import apply_expected_metrics, calculate_expected_totals
 from app.analytics.models import MatchAnalyticsSnapshot, PlayerStatistics, TeamStatistics
 from app.analytics.statistics import calculate_percentages, count_event
+from app.analytics.momentum import MomentumTracker
+from app.analytics.win_probability import estimate_win_probability
 from app.state.ingestion import IngestResult
 from app.state.models import LiveMatchState
 
@@ -22,6 +24,7 @@ class AnalyticsEngine:
             match_id=initial.match_id, data_origin=initial.data_origin,
             status=initial.status, clock=initial.clock.model_copy(deep=True),
             score=initial.score.model_copy(deep=True),
+            win_probability=estimate_win_probability(initial),
             home=TeamStatistics(team_id=initial.home.team_id, name=initial.home.name),
             away=TeamStatistics(team_id=initial.away.team_id, name=initial.away.name),
             players={
@@ -33,6 +36,7 @@ class AnalyticsEngine:
         )
         self._possession_team_id: str | None = None
         self._chances = ChanceTracker()
+        self._momentum = MomentumTracker()
 
     def consume(self, result: IngestResult, state: LiveMatchState) -> None:
         """Consume an unmodified result and its post-ingestion state snapshot.
@@ -63,6 +67,9 @@ class AnalyticsEngine:
         count_event(current, event)
         self._chances.apply(current, event)
         apply_expected_metrics(current, event)
+        xg = current.chances[-1].xg if event.event_type == "shot" else None
+        current.momentum = self._momentum.update(event, state, xg)
+        current.win_probability = estimate_win_probability(state)
         current.clock = state.clock.model_copy(deep=True)
         current.score = state.score.model_copy(deep=True)
         current.status = state.status

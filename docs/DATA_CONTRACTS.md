@@ -1,6 +1,6 @@
 # Data Contracts
 
-Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B), **basic analytics** (Phase 3A), **chance creation / big chances** (Phase 3B) and **heuristic xG / xA** (Phase 3C). Pydantic models in `backend/app/models/`, `backend/app/state/models.py` and `backend/app/analytics/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
+Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B), **basic analytics** (Phase 3A), **chance creation / big chances** (Phase 3B) **heuristic xG / xA** (Phase 3C), and **momentum / win probability** (Phase 3D). Pydantic models in `backend/app/models/`, `backend/app/state/models.py` and `backend/app/analytics/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
 
 Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Basic analytics](#basic-analytics-phase-3a) · [Chance creation](#chance-creation-and-big-chances-phase-3b) · [xG / xA](#expected-goals-and-expected-assists-phase-3c) · [Compatibility policy](#compatibility-policy)
 
@@ -343,7 +343,7 @@ Consumers never receive the engine's own state object, only copies:
 
 Output models live in `backend/app/analytics/models.py`; existing event and state
 contracts are unchanged. `MatchAnalyticsSnapshot` has its own
-`analytics_schema_version` (`"1.0"` in 3A, `"1.1"` in 3B, `"1.2"` since 3C), with the compatibility policy below.
+`analytics_schema_version` (`"1.0"` in 3A, `"1.1"` in 3B, `"1.2"` in 3C, `"1.3"` since 3D), with the compatibility policy below.
 
 - Identity/context: `match_id`, `data_origin`, `status`, `clock` (existing
   `MatchClock`), `score` (existing `Score`), `processed_events`, `last_event_id`,
@@ -580,7 +580,7 @@ probabilities.
 
 Code: `backend/app/analytics/expected_metrics.py` (model, attribution, totals) and
 `geometry.py` (shot geometry shared with the 3B big-chance rule). **The event
-contract is unchanged** (still 1.0). `analytics_schema_version` is now **`"1.2"`**
+contract is unchanged** (still 1.0). Phase 3C introduced `analytics_schema_version` **`"1.2"`**
 (additive: every 1.1 field keeps its meaning).
 
 These are **heuristic estimates**: `xg_model: "location_logistic_v1"` and
@@ -716,5 +716,104 @@ predictions, and treat `null` values as "not available".
 - `schema_version` is bumped on any change. Adding an optional field or a new event type = minor (`1.1`); removing/renaming fields or changing meaning = major (`2.0`) and needs human approval (AGENTS.md §11).
 - Consumers should reject unknown major versions rather than guessing.
 - `MatchState` has its own `state_schema_version` and follows the same rules, independently of the event `schema_version`.
-- `MatchAnalyticsSnapshot` has its own `analytics_schema_version` under the same rules: 1.0 → 1.1 (Phase 3B) → 1.2 (Phase 3C) only added fields.
+- `MatchAnalyticsSnapshot` has its own `analytics_schema_version` under the same rules: 1.0 → 1.1 (Phase 3B) → 1.2 (Phase 3C) and 1.3 (Phase 3D) add metrics without changing prior metric meanings.
 - Any new field must be added to the Pydantic model, the tests and this document in the same change.
+
+
+## Momentum and win probability (Phase 3D)
+
+Analytics schema **1.3** adds `momentum` and `win_probability`; event and state
+schemas remain 1.0. No prior metric changes meaning. Older JSON must be migrated
+or replayed to produce the new required probability object; no fabricated default
+probabilities are supplied. Code: `analytics/momentum.py`, `win_probability.py`.
+
+### Momentum: attacking pressure indicator
+
+`momentum` contains `score` ([-100,100]), `home_pressure`, `away_pressure`
+(nonnegative weighted units), `window_seconds` (300), `method`
+(`attacking_pressure_linear_v1`), and `designation` (`heuristic_pressure_indicator`).
+It approximates recent attacking pressure, not official momentum, possession,
+causal dominance, or probability of winning.
+
+| Accepted action | Weight |
+|---|---|
+| Shot | 1 + indicator(on_target) + 4*xG |
+| Completed forward pass ending in attacking third | 0.25 |
+| Won tackle in attacking third | 0.5 |
+| Everything else, including goals, saves, possession changes | 0 |
+
+Attacking third means x >= 200/3 in the acting team's coordinate frame.
+Forward means end.x > start.x. A pass needs both coordinates; a tackle needs
+its location. Missing locations contribute no territorial weight. A shot with
+unavailable xG retains base/on-target weight with no xG bonus (not an assertion
+that its xG equals zero). Today's validator requires shot locations; defensive
+fallbacks do not relax that contract. Use the existing Phase 3C shot record's xG.
+
+For age a seconds, decay = max(0, 1-a/300). Sum weight * decay separately as H,A.
+Score = **100 * (H-A)/(H+A+5)**. The constant 5 dampens sparse evidence and ensures
+that uniformly fading pressure approaches zero; a difference divided only by
+H+A would fail this property. Equal pressures give zero; +/-100 are limiting
+extremes. All constants are illustrative and uncalibrated. Goals/saves never
+add another chance; won-tackle possession follow-ups also add nothing. Passes
+and tackles are intentional smaller territorial contributions, not chance counts.
+
+Only actions from the current period's last 300 seconds are retained in a deque.
+Accepted events advance decay using authoritative match time, including added
+time. At halftime/full-time, decay to that marker and retain the result; no
+wall-clock ticking or invented events. At the first second-period event the
+window resets, avoiding a backwards clock jump from first-half added time to
+45:00 and treating the interval as a tactical reset. No interval duration is
+assumed. Quiet time becomes visible when the next accepted event advances time.
+
+### Win/draw/loss probabilities
+
+`win_probability` contains `home_win`, `draw`, `away_win` (each [0,1], sum 1
+within floating-point tolerance), `remaining_seconds_estimate` (nonnegative),
+`model: equal_strength_poisson_v1`, `designation: heuristic_uncalibrated`.
+Full precision is retained in JSON; CLI percentages are rounded for readability.
+
+Assume independent stationary scoring processes with **1.35 goals per team per
+90 minutes**, a hand-chosen illustrative rate, not a measured league average.
+Equal strengths, no home advantage, no club ratings, no momentum/xG adjustment.
+Current score and authoritative clock/status are the only model inputs.
+
+Remaining time R (seconds): before kickoff 5400; first half
+max(2700-clock_seconds,0)+2700; halftime 2700; second half
+max(5400-clock_seconds,60); full-time 0. First-half added time never subtracts
+from the second half. Contract 1.0 has no added-time announcement: durations
+appear only at period-end markers. Neither final-score nor added-time metadata
+is consulted. The live **60-second floor** is an explicit residual-time estimate,
+not a claim that the whistle is due in a minute. Probabilities plateau from
+89:00 until a score change or full-time. This avoids falsely declaring an outcome
+certain at 90:00 while play continues, but cannot predict actual stoppage duration.
+
+Each side's remaining mean is lambda = 1.35 * R/5400. For k additional goals,
+p(k)=exp(-lambda) lambda^k/k!, evaluated by p(0)=exp(-lambda),
+p(k+1)=p(k) lambda/(k+1). Enumerate both sides, multiply their probabilities,
+and group by the sign of current score difference + home additional - away
+additional goals. Divide each group sum by the total retained joint mass.
+`math.fsum` reduces roundoff. At R=0 the score maps directly to (1,0,0),
+(0,1,0), or (0,0,1), exactly; full-time always uses this branch.
+
+For a retained last index n, next term q=p(n+1) and r=lambda/(n+2), the
+remaining tail is bounded by q/(1-r) when r<1. Stop only when this bound is
+<=1e-14 per marginal (joint omitted mass <=2e-14). The supported lambda range
+is [0,1.35], so exp(-lambda) cannot underflow; out-of-domain inputs are rejected.
+A bounded 512-entry cache keyed by score difference and remaining seconds avoids
+repeated work at the same clock without retaining state or future information.
+
+### Incremental use and limitations
+
+Both calculators run only after the existing AnalyticsEngine acceptance/order
+guards. Rejections and duplicates do nothing, including no clock advance. Inputs
+are never mutated; published snapshots remain detached copies. Momentum work
+scales with the small recent action window, probability work with the bounded
+Poisson support; neither scans or copies the historical event timeline.
+
+Future Phase 4 consumers can read these objects alongside `last_event_id`,
+`last_sequence_number`, clock, score and model versions to compare accepted
+snapshots. Later commentary must call them heuristic estimates and distinguish
+pressure from outcome likelihood. No trigger or commentary logic is implemented.
+No reds, tactics, injuries, team quality, time-varying strength or uncertainty
+intervals are modeled. Event density and missing events bias pressure; the
+probability model is not calibrated on real or synthetic match outcomes.

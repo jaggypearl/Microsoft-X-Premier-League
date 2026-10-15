@@ -366,7 +366,7 @@ def test_full_replay_paths_agree_and_round_trip(chance_match, tmp_path):
     snapshot = replay(chance_match)
     assert snapshot == replay_match_file(path).analytics == replay_match_document(data).analytics
     assert MatchAnalyticsSnapshot.model_validate_json(snapshot.model_dump_json()) == snapshot
-    assert snapshot.analytics_schema_version == "1.2"
+    assert snapshot.analytics_schema_version == "1.3"
 
 
 def test_deterministic_for_regenerated_match(rosters):

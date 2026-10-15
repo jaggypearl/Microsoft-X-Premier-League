@@ -2,7 +2,7 @@
 
 Microsoft × Premier League hackathon project: an interactive football-match experience that will turn a live event feed into match state, analytics and AI-assisted explanations.
 
-> **Current status: Phase 3C — Expected Goals (xG) and Expected Assists (xA).** The simulator, roster data, event contract, validator, developer terminal viewer, authoritative Match State Engine, basic analytics, chance-creation analytics and heuristic xG/xA exist. Advanced analytics, importance detection, AI insights, API and frontend remain **planned** (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
+> **Current status: Phase 3D - Momentum and Win Probability.** Simulator, validation, authoritative match state and all Phase 3 analytics are implemented. Importance detection, AI insights, API, frontend and Azure remain planned (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
 
 **Every match produced by this code is fictional.** Club and player names come from the official 2026/27 Premier League squad lists, but all events, statistics and results are randomly generated. Each match file says so in `metadata.data_origin = "synthetic"` and `metadata.disclaimer`.
 
@@ -442,3 +442,33 @@ data/generated/                simulator output (git-ignored)
 - The validator checks the total substitution limit but not the Premier League "three in-play windows" rule, and only range-checks coordinates.
 - Chance analytics: big chances use location only (no body part, set piece, pressure or keeper position) and an assumed pitch size; the simulator converts big chances far less often than real football; ~2 % of simulated assists are on direct free-kick goals (a simulator quirk); they count as assists but are flagged `recorded_assist_only` and have no linked pass event.
 - xG/xA are an uncalibrated, location-only heuristic (no body part, set piece, pressure or keeper position). Simulated goals do not follow location the way the model does, so match xG and the score can diverge for reasons that say nothing about real football.
+
+
+## Momentum and win probability (Phase 3D)
+
+Analytics JSON schema 1.3 includes `momentum` (recent attacking pressure, not a
+probability) and `win_probability` (equal-strength, heuristic, uncalibrated).
+Earlier statistics and CLI sections remain available.
+
+```powershell
+python -m app.simulator simulate --seed 42 --output data/generated/phase3d_42.json
+python -m app.analytics replay data/generated/phase3d_42.json
+python -m app.analytics replay data/generated/phase3d_42.json --json
+python -m app.analytics replay data/generated/phase3d_42.json --until 300
+python -m pytest -q
+```
+
+Momentum uses a five-minute linear-decay window with weighted shots, forward
+attacking-third passes and won tackles. Score = 100*(home-away)/(home+away+5).
+It resets at second-half kickoff; end markers preserve decayed recent pressure.
+Win probabilities enumerate independent Poisson remaining goals at an assumed
+1.35 goals per team per 90 minutes. They use score/clock/status, never future
+results or the simulator's planned added time. A live one-minute remaining-time
+floor avoids certainty before full-time; probabilities plateau after 89 minutes
+unless the score changes. Full-time resolves exactly to the actual result.
+
+See [the formulas and JSON contract](docs/DATA_CONTRACTS.md#momentum-and-win-probability-phase-3d)
+for weights, decay, timing assumptions and numerical error bounds. These are
+illustrative models, not official statistics or calibrated forecasts. Incremental
+users keep using the existing `AnalyticsEngine.consume` / `snapshot` interface.
+Phase 4 can consume these fields later; no importance detection is implemented.

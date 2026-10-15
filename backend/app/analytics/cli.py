@@ -44,7 +44,25 @@ def summarise(snapshot: MatchAnalyticsSnapshot) -> str:
         )
     lines.extend(summarise_chances(snapshot))
     lines.extend(summarise_expected(snapshot))
+    lines.extend(summarise_advanced(snapshot))
     return "\n".join(lines)
+
+
+def summarise_advanced(snapshot: MatchAnalyticsSnapshot) -> list[str]:
+    momentum, probability = snapshot.momentum, snapshot.win_probability
+    side = "Home pressure" if momentum.score > 0 else "Away pressure" if momentum.score < 0 else "Balanced / no pressure"
+    return [
+        "INSIDE THE GAME - ADVANCED ANALYTICS (heuristic estimates)",
+        "  Momentum: recent attacking pressure, not a probability",
+        f"    Current: {momentum.score:+.1f} ({side})",
+        f"    Home pressure: {momentum.home_pressure:.2f}",
+        f"    Away pressure: {momentum.away_pressure:.2f}",
+        "  Win Probability (equal strength; uncalibrated):",
+        f"    Home win: {probability.home_win:.1%}",
+        f"    Draw: {probability.draw:.1%}",
+        f"    Away win: {probability.away_win:.1%}",
+        f"    Estimated remaining time: {probability.remaining_seconds_estimate:.0f}s (unknown added time; live floor 60s)",
+    ]
 
 
 def describe_chance(snapshot: MatchAnalyticsSnapshot, chance: ChanceRecord) -> str:
@@ -141,7 +159,7 @@ def summarise_expected(snapshot: MatchAnalyticsSnapshot) -> list[str]:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m app.analytics", description="Phases 3A-3C: deterministic team/player statistics, chance creation, big chances and heuristic xG/xA.")
+    parser = argparse.ArgumentParser(prog="python -m app.analytics", description="Phases 3A-3D: statistics, chances, heuristic xG/xA, momentum and win probability.")
     commands = parser.add_subparsers(dest="command", required=True)
     replay = commands.add_parser("replay", help="Rebuild statistics from a complete match JSON file.")
     replay.add_argument("path", type=Path)

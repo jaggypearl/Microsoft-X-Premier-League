@@ -13,12 +13,13 @@ This describes what **exists today** and how it fits the target design in `AGENT
 [IMPLEMENTED] Basic team/player analytics (Phase 3A): accepted events + live state -> statistics
 [IMPLEMENTED] Chance creation + big chances (Phase 3B): pass->shot links, key passes, chances created, location heuristic
 [IMPLEMENTED] Heuristic xG/xA (Phase 3C): location logistic xG per shot, xA from linked passes, derived totals
-[planned]     momentum/probability (3D), importance detection (4)
+[IMPLEMENTED] Momentum / heuristic win probability (3D)
+[planned]     Importance detection (4)
 [planned]     AI insight generation, verification, audience modes (Phases 5–6)
 [planned]     API + realtime delivery, frontend (Phase 7), Azure (Phase 8)
 ```
 
-## Components (Phases 1, 2A, 2B, 3A, 3B and 3C)
+## Components (Phases 1, 2A, 2B, 3A, 3B, 3C and 3D)
 
 ```text
 backend/app/
@@ -57,8 +58,8 @@ backend/app/
 │   └── cli.py, __main__.py  `python -m app.state replay|stream`
 ├── viewer/                  DEVELOPER TOOL — `python -m app.viewer live|replay`: formatting (pure text),
 │                            playback (validate + pace), cli. Reads contracts only; keeps no match state.
-└── analytics/               ANALYTICS (Phases 3A–3C) — consumes MatchIngestor results + live state; never the simulator
-    ├── models.py            MatchAnalyticsSnapshot (schema 1.2), Team/PlayerStatistics, ChanceRecord
+└── analytics/               ANALYTICS (Phases 3A–3D) — consumes MatchIngestor results + live state; never the simulator
+    ├── models.py            MatchAnalyticsSnapshot (schema 1.3), Team/PlayerStatistics, ChanceRecord
     ├── statistics.py        3A counting rules and percentages
     ├── chance_creation.py   3B ChanceTracker: pass->shot links, key passes, assists -> chances created, big-chance credits
     ├── big_chances.py       3B location-only big-chance heuristic (pure functions, no state)
@@ -214,3 +215,15 @@ DATA_CONTRACTS.md "Expected goals and expected assists".
 ## Testing approach
 
 `backend/tests/` (pytest) checks contracts, roster data, selection, lineups, reproducibility, output modes and CLIs. Every generated match in the suite is run through the production validator (`tests/invariants.py::check_match` is now a thin wrapper around `app.validation`). `test_state.py` replays every sample match through the state engine and checks the result against the metadata and events, checks state self-consistency after every event, and covers rejection, duplicates, engine guards and the CLI. `test_validation.py` corrupts valid matches one way at a time and checks the exact issue code, event and field reported, and that full-match and incremental modes agree; a test also fails if an issue code is missing from DATA_CONTRACTS.md.
+
+
+### Momentum and outcome estimates (Phase 3D)
+
+After chance/xG processing, `AnalyticsEngine.consume` passes the accepted event,
+its shot xG when present, and authoritative live state to `MomentumTracker`.
+The tracker retains only weighted actions in a 300-second period-local deque.
+`estimate_win_probability` reads score/clock/status only and uses a bounded cached
+Poisson calculation. Both estimates are stored in the private analytics snapshot
+and copied on publication. No simulator imports, timeline copies, state mutations,
+new dependencies, triggers or delivery layers were added. Formula, timing policy,
+JSON fields and future consumer guidance are in DATA_CONTRACTS.md Phase 3D.

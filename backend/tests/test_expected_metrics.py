@@ -324,7 +324,7 @@ def test_deterministic_and_json_round_trip(rosters, chance_match, tmp_path):
     snapshot = replay_match_file(path).analytics
     restored = MatchAnalyticsSnapshot.model_validate_json(snapshot.model_dump_json())
     assert restored == snapshot and restored.home.xg == snapshot.home.xg  # floats survive unrounded
-    assert snapshot.analytics_schema_version == "1.2"
+    assert snapshot.analytics_schema_version == "1.3"
     assert (snapshot.xg_model, snapshot.xa_method) == ("location_logistic_v1", "linked_pass_shot_xg_sum")
 
 

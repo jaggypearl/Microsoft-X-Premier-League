@@ -113,8 +113,26 @@ class ChanceRecord(StrictModel):
     xa: float | None = Field(default=None, gt=0, lt=1, description="xA credited to xa_player_id (= xg); null when none or unavailable.")
 
 
+class MomentumEstimate(StrictModel):
+    score: float = Field(default=0.0, ge=-100, le=100)
+    home_pressure: float = Field(default=0.0, ge=0)
+    away_pressure: float = Field(default=0.0, ge=0)
+    window_seconds: Literal[300] = 300
+    method: Literal["attacking_pressure_linear_v1"] = "attacking_pressure_linear_v1"
+    designation: Literal["heuristic_pressure_indicator"] = "heuristic_pressure_indicator"
+
+
+class WinProbabilityEstimate(StrictModel):
+    home_win: float = Field(ge=0, le=1)
+    draw: float = Field(ge=0, le=1)
+    away_win: float = Field(ge=0, le=1)
+    remaining_seconds_estimate: float = Field(ge=0)
+    model: Literal["equal_strength_poisson_v1"] = "equal_strength_poisson_v1"
+    designation: Literal["heuristic_uncalibrated"] = "heuristic_uncalibrated"
+
+
 class MatchAnalyticsSnapshot(StrictModel):
-    analytics_schema_version: Literal["1.2"] = "1.2"
+    analytics_schema_version: Literal["1.3"] = "1.3"
     match_id: str
     data_origin: Literal["synthetic"]
     status: MatchStatus
@@ -134,3 +152,5 @@ class MatchAnalyticsSnapshot(StrictModel):
     match_xg: float = Field(default=0.0, ge=0, description="Home + away xG (unrounded).")
     unavailable_context: list[str] = Field(default_factory=lambda: list(UNAVAILABLE_CHANCE_CONTEXT))
     chances: list[ChanceRecord] = Field(default_factory=list, description="One record per accepted shot, in sequence order.")
+    momentum: MomentumEstimate = Field(default_factory=MomentumEstimate)
+    win_probability: WinProbabilityEstimate
