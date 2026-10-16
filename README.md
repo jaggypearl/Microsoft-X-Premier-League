@@ -2,7 +2,7 @@
 
 Microsoft × Premier League hackathon project: an interactive football-match experience that will turn a live event feed into match state, analytics and AI-assisted explanations.
 
-> **Current status: Phase 3D - Momentum and Win Probability.** Simulator, validation, authoritative match state and all Phase 3 analytics are implemented. Importance detection, AI insights, API, frontend and Azure remain planned (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
+> **Current status: Phase 4 - Importance Detection.** Simulator, validation, authoritative match state, all Phase 3 analytics and deterministic commentary triggers are implemented. AI insights, API, frontend and Azure remain planned (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
 
 **Every match produced by this code is fictional.** Club and player names come from the official 2026/27 Premier League squad lists, but all events, statistics and results are randomly generated. Each match file says so in `metadata.data_origin = "synthetic"` and `metadata.disclaimer`.
 
@@ -15,6 +15,7 @@ Microsoft × Premier League hackathon project: an interactive football-match exp
 - The same seed always reproduces the same match.
 - Validates match events against the JSON contract **and** the match rules (known players, who is on the pitch, substitutions, possession, shots → goals/saves, cards, running score, periods), either for a whole match file or one event at a time from a stream, with structured error reports.
 - Rebuilds the authoritative match state (score, goals, clock and status, who is on the pitch, substitutions, yellow cards, possession, timeline) from validated events only, either from a saved match or a live JSON Lines stream.
+- Decides which moments deserve commentary: scores every accepted event 0–100, consolidates related signals and emits structured, verifiable commentary triggers (no AI, no text generation).
 - Shows a match in the terminal as readable text (lineups, a paced event feed with player names, final score) for development and debugging.
 
 ## Setup (Windows / VS Code, Python 3.11+)
@@ -403,7 +404,7 @@ Rosters are built from official Premier League sources, saved as snapshots in `d
 python -m pytest
 ```
 
-Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the Match State Engine (every sample match replayed and checked against its metadata, self-consistency after every event, rejections, duplicates), the terminal viewer, basic analytics (hand-authored cases and 30 generated seeds, aggregate counts, possession intervals, snapshot isolation and replay equivalence), chance creation and big chances (hand-authored match plus 30 generated seeds checked against an independent link oracle), heuristic xG/xA (model properties, numeric edge cases, attribution rules, 30 generated seeds), and all five CLIs.
+Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the Match State Engine (every sample match replayed and checked against its metadata, self-consistency after every event, rejections, duplicates), the terminal viewer, basic analytics (hand-authored cases and 30 generated seeds, aggregate counts, possession intervals, snapshot isolation and replay equivalence), chance creation and big chances (hand-authored match plus 30 generated seeds checked against an independent link oracle), heuristic xG/xA (model properties, numeric edge cases, attribution rules, 30 generated seeds), momentum and win probability, importance detection (scripted matches with known answers plus 30 generated seeds), and all CLIs.
 
 If the project `.venv` has no packages yet, run `pip install -e ".[dev]"` inside it first (or use any Python 3.11+ that has pydantic and pytest).
 
@@ -422,7 +423,8 @@ backend/app/
   validation/                  event validator: issues, context, rules, validator, cli
   state/                       Match State Engine: models, engine, checks, ingestion, cli
   viewer/                      developer terminal viewer: formatting, playback, cli
-  analytics/                   statistics, chance creation, xG/xA: models, statistics, chance_creation, big_chances, geometry, expected_metrics, engine, replay, cli
+  analytics/                   statistics, chance creation, xG/xA, momentum, win probability: models, statistics, chance_creation, big_chances, geometry, expected_metrics, momentum, win_probability, engine, replay, cli
+  importance/                  Phase 4 commentary triggers: models, rules, detector, replay, cli
 backend/tests/                 pytest suite (invariants.py wraps the validator for simulator tests)
 data/teams/                    20 club roster files + manifest.json
 data/sources/premier_league_2026_27/   official source snapshots + manual_overrides.json
@@ -471,4 +473,71 @@ See [the formulas and JSON contract](docs/DATA_CONTRACTS.md#momentum-and-win-pro
 for weights, decay, timing assumptions and numerical error bounds. These are
 illustrative models, not official statistics or calibrated forecasts. Incremental
 users keep using the existing `AnalyticsEngine.consume` / `snapshot` interface.
-Phase 4 can consume these fields later; no importance detection is implemented.
+Phase 4 (below) consumes these fields.
+
+## Importance detection and commentary triggers (Phase 4)
+
+Decides which accepted events and match-state changes deserve attention from a
+future AI commentary layer. **It writes no commentary and calls no AI**: every
+decision is a documented rule, and every trigger is structured, verifiable facts.
+
+```powershell
+python -m app.importance replay data/generated/sim_BOU_ARS_42.json                       # emitted triggers + medium evaluations
+python -m app.importance replay data/generated/sim_BOU_ARS_42.json --important-only      # emitted triggers only
+python -m app.importance replay data/generated/sim_BOU_ARS_42.json --include-suppressed  # + cooldown, held and low evaluations
+python -m app.importance replay data/generated/sim_BOU_ARS_42.json --json                # JSON report (triggers + selected evaluations)
+python -m app.importance replay data/generated/sim_BOU_ARS_42.json --until 600           # only events up to sequence 600
+python -m pytest backend/tests/test_importance.py
+```
+
+How it works, in short:
+
+- Every accepted event is compared using the state and analytics snapshots taken
+  **immediately before and after it**; rejected or duplicate deliveries never count.
+- Each event gets an importance score from 0 to 100: **low** < 25, **medium** 25–49,
+  **high** 50–74, **critical** ≥ 75. High and critical become triggers.
+- Goals are always high or critical (equaliser, go-ahead goal, lead change, late
+  goals, "potential" winner); big or high-xG chances, momentum shifts (with
+  hysteresis), win-probability drift, cards, substitutions and kick-off / half-time /
+  full time are scored too. Routine passes score 0.
+- When one event has several reasons, its score is the **largest** one, not the sum,
+  so a goal and the probability swing it causes are one trigger. A saved shot and
+  its save are one trigger; a shot and its goal are one goal trigger.
+- Momentum and probability alerts have cooldowns (300 s / 600 s of match clock);
+  goals and full time always get through.
+
+Example (text, abridged):
+
+```text
+EMIT 2H 56:44 #567  goal                  CRITICAL  75  GOAL BOU: Lewis Cook, assist Tyler Adams -> 1-0
+     reasons: goal +55, opening_goal +0, go_ahead_goal +20, win_probability_swing +0, low_xg_goal +0 | also: shot_attempt, chance_quality_xg
+     score 0-0 -> 1-0
+     xG 0.04 | not a big chance | 16.4 m, 8.6 deg | goal
+     win prob H/D/A 26.7/46.5/26.7% -> 73.3/20.8/5.9% (TVD 0.466)
+---- 2H 68:02 #664  discipline            MEDIUM    30  Yellow card ARS: Mikel Merino
+     reasons: yellow_card +30
+```
+
+From Python (incremental):
+
+```python
+from app.importance import ImportancePipeline
+
+pipeline = ImportancePipeline(metadata)          # MatchIngestor -> AnalyticsEngine -> ImportanceDetector
+for line in jsonl_stream:
+    step = pipeline.ingest_line(line)            # step.ingest.status: applied / duplicate / rejected
+    if step.detection:
+        for trigger in step.detection.triggers:  # CommentaryTrigger (Pydantic, trigger schema 1.0)
+            trigger.category, trigger.importance_score, trigger.supporting_facts
+finish = pipeline.finish()                       # end-of-match checks + flush
+```
+
+On generated matches there are about 10 triggers per match. Weights and thresholds
+are hand-chosen and illustrative (all in `ImportanceConfig`); scores are rankings,
+not probabilities, and xG, momentum and win probability remain heuristic estimates
+(each trigger lists `caveats`). Full replay is about 2× slower than the analytics
+replay because the pipeline takes an analytics snapshot after every event; this does
+not matter for live processing (see `docs/BUILD_PLAN.md`). Contract, scoring table,
+cooldowns and guidance for the future commentary agent:
+[commentary-trigger contract](docs/DATA_CONTRACTS.md#commentary-triggers-phase-4).
+

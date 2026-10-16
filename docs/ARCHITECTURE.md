@@ -14,12 +14,12 @@ This describes what **exists today** and how it fits the target design in `AGENT
 [IMPLEMENTED] Chance creation + big chances (Phase 3B): pass->shot links, key passes, chances created, location heuristic
 [IMPLEMENTED] Heuristic xG/xA (Phase 3C): location logistic xG per shot, xA from linked passes, derived totals
 [IMPLEMENTED] Momentum / heuristic win probability (3D)
-[planned]     Importance detection (4)
+[IMPLEMENTED] Importance detection + commentary triggers (4): accepted event + before/after state/analytics -> scored, consolidated, rate-limited triggers
 [planned]     AI insight generation, verification, audience modes (Phases 5–6)
 [planned]     API + realtime delivery, frontend (Phase 7), Azure (Phase 8)
 ```
 
-## Components (Phases 1, 2A, 2B, 3A, 3B, 3C and 3D)
+## Components (Phases 1, 2A, 2B, 3A–3D and 4)
 
 ```text
 backend/app/
@@ -58,16 +58,22 @@ backend/app/
 │   └── cli.py, __main__.py  `python -m app.state replay|stream`
 ├── viewer/                  DEVELOPER TOOL — `python -m app.viewer live|replay`: formatting (pure text),
 │                            playback (validate + pace), cli. Reads contracts only; keeps no match state.
-└── analytics/               ANALYTICS (Phases 3A–3D) — consumes MatchIngestor results + live state; never the simulator
-    ├── models.py            MatchAnalyticsSnapshot (schema 1.3), Team/PlayerStatistics, ChanceRecord
-    ├── statistics.py        3A counting rules and percentages
-    ├── chance_creation.py   3B ChanceTracker: pass->shot links, key passes, assists -> chances created, big-chance credits
-    ├── big_chances.py       3B location-only big-chance heuristic (pure functions, no state)
-    ├── geometry.py          shot distance/angle (unrounded + rounded), pitch assumptions; shared by 3B and 3C
-    ├── expected_metrics.py  3C xG model, xA attribution from linked passes, totals derived from shot records
-    ├── engine.py            AnalyticsEngine: incremental consumer; calls statistics + ChanceTracker + expected metrics per applied event
-    ├── replay.py            full/partial replay through MatchIngestor
-    └── cli.py, __main__.py  `python -m app.analytics replay`
+├── analytics/               ANALYTICS (Phases 3A–3D) — consumes MatchIngestor results + live state; never the simulator
+│   ├── models.py            MatchAnalyticsSnapshot (schema 1.3), Team/PlayerStatistics, ChanceRecord
+│   ├── statistics.py        3A counting rules and percentages
+│   ├── chance_creation.py   3B ChanceTracker: pass->shot links, key passes, assists -> chances created, big-chance credits
+│   ├── big_chances.py       3B location-only big-chance heuristic (pure functions, no state)
+│   ├── geometry.py          shot distance/angle (unrounded + rounded), pitch assumptions; shared by 3B and 3C
+│   ├── expected_metrics.py  3C xG model, xA attribution from linked passes, totals derived from shot records
+│   ├── engine.py            AnalyticsEngine: incremental consumer; calls statistics + ChanceTracker + expected metrics per applied event
+│   ├── replay.py            full/partial replay through MatchIngestor
+│   └── cli.py, __main__.py  `python -m app.analytics replay`
+└── importance/              IMPORTANCE DETECTION (Phase 4) — consumes state + analytics snapshots; never the simulator
+    ├── models.py            CommentaryTrigger (trigger schema 1.0), ImportanceEvaluation, ImportanceConfig, EventBoundary
+    ├── rules.py             pure scoring: goal, chance, card, substitution, milestone, momentum, probability signals; combine()
+    ├── detector.py          ImportanceDetector (shot follow-ups, cooldowns, probability reference) + PressureMonitor (hysteresis)
+    ├── replay.py            ImportancePipeline (MatchIngestor -> AnalyticsEngine -> detector) and full/partial replay
+    └── cli.py, __main__.py  `python -m app.importance replay`
 ```
 
 ### Data flow for one simulation
@@ -227,3 +233,39 @@ Poisson calculation. Both estimates are stored in the private analytics snapshot
 and copied on publication. No simulator imports, timeline copies, state mutations,
 new dependencies, triggers or delivery layers were added. Formula, timing policy,
 JSON fields and future consumer guidance are in DATA_CONTRACTS.md Phase 3D.
+
+### Importance detection (Phase 4)
+
+```text
+event -> MatchIngestor ── rejected / duplicate ──> (detector never sees it)
+              │ applied
+              v
+        live_snapshot() ──> AnalyticsEngine.consume ──> snapshot()
+              │                                            │
+              v                                            v
+   EventBoundary(event, state_before, state_after, analytics_before, analytics_after)
+   (the *_before snapshots are the previous boundary's *_after objects)
+              │
+              v
+   ImportanceDetector.process
+     1. integrity checks (contiguous boundaries, matching counters), duplicate check
+     2. resolve a held goal/saved shot: merge with its goal/save, or flush it
+     3. PressureMonitor (momentum hysteresis) + probability drift vs reference
+     4. event signal from rules.py (goal / chance / card / substitution / milestone)
+     5. goal/saved shot? hold it for exactly one event : combine signals (max, goal first)
+     6. threshold, mandatory rule, cooldown -> ImportanceEvaluation (+ CommentaryTrigger)
+```
+
+`ImportancePipeline` is the only integration code: it adds no Phase 1–3 changes and
+keeps the previous post-event snapshots as the next pre-event snapshots, so the
+detector compares true event boundaries without reconstruction or look-ahead.
+`rules.py` is pure (facts in, scored signals out); all state lives in the detector
+and is bounded: hysteresis state, one probability reference, last emission time per
+cooldown category, at most one held shot, the last leader and each team's last
+go-ahead goal, plus the set of processed event IDs (one per event, for duplicate
+safety). No match history is rescanned; chance records are found from the newest
+end of the list. The detector never mutates its inputs and copies every value it
+publishes, so triggers stay valid if a caller edits a snapshot afterwards.
+Triggers carry facts and caveat codes for a future AI layer but no prose; there is
+no LLM, API or delivery layer. Contract, rules and rationale: DATA_CONTRACTS.md
+"Commentary triggers".

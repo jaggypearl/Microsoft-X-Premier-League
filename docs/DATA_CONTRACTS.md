@@ -1,8 +1,8 @@
 # Data Contracts
 
-Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B), **basic analytics** (Phase 3A), **chance creation / big chances** (Phase 3B) **heuristic xG / xA** (Phase 3C), and **momentum / win probability** (Phase 3D). Pydantic models in `backend/app/models/`, `backend/app/state/models.py` and `backend/app/analytics/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
+Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B), **basic analytics** (Phase 3A), **chance creation / big chances** (Phase 3B) **heuristic xG / xA** (Phase 3C), **momentum / win probability** (Phase 3D) and **commentary triggers** (Phase 4, trigger schema 1.0). Pydantic models in `backend/app/models/`, `backend/app/state/models.py`, `backend/app/analytics/models.py` and `backend/app/importance/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
 
-Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Basic analytics](#basic-analytics-phase-3a) · [Chance creation](#chance-creation-and-big-chances-phase-3b) · [xG / xA](#expected-goals-and-expected-assists-phase-3c) · [Compatibility policy](#compatibility-policy)
+Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Basic analytics](#basic-analytics-phase-3a) · [Chance creation](#chance-creation-and-big-chances-phase-3b) · [xG / xA](#expected-goals-and-expected-assists-phase-3c) · [Momentum / win probability](#momentum-and-win-probability-phase-3d) · [Commentary triggers](#commentary-triggers-phase-4) · [Compatibility policy](#compatibility-policy)
 
 ---
 
@@ -717,6 +717,7 @@ predictions, and treat `null` values as "not available".
 - Consumers should reject unknown major versions rather than guessing.
 - `MatchState` has its own `state_schema_version` and follows the same rules, independently of the event `schema_version`.
 - `MatchAnalyticsSnapshot` has its own `analytics_schema_version` under the same rules: 1.0 → 1.1 (Phase 3B) → 1.2 (Phase 3C) and 1.3 (Phase 3D) add metrics without changing prior metric meanings.
+- `CommentaryTrigger` has its own `trigger_schema_version` (1.0) and a separate `detector_version` (`importance_rules_v1`). Changing a rule's points or a threshold default changes which moments are emitted, so it bumps `detector_version`; adding/removing/renaming trigger fields or reason codes follows the schema rules above.
 - Any new field must be added to the Pydantic model, the tests and this document in the same change.
 
 
@@ -817,3 +818,201 @@ pressure from outcome likelihood. No trigger or commentary logic is implemented.
 No reds, tactics, injuries, team quality, time-varying strength or uncertainty
 intervals are modeled. Event density and missing events bias pressure; the
 probability model is not calibrated on real or synthetic match outcomes.
+
+## Commentary triggers (Phase 4)
+
+Code: `backend/app/importance/` — `models.py` (contract, `ImportanceConfig`,
+`EventBoundary`), `rules.py` (pure scoring), `detector.py` (stateful detector),
+`replay.py` (pipeline + replay), `cli.py`. Event, state and analytics contracts
+are **unchanged**. New output contract: `trigger_schema_version: "1.0"`,
+`detector_version: "importance_rules_v1"`. Triggers hold structured facts only —
+never commentary text — and no LLM takes part in any decision.
+
+### Input: `EventBoundary`
+
+`event`, `state_before`, `state_after` (`LiveMatchState`), `analytics_before`,
+`analytics_after` (`MatchAnalyticsSnapshot`; both `null` = state-only mode, in which
+goals, cards, substitutions and milestones still work). `ImportancePipeline` builds
+boundaries (`MatchIngestor` → `AnalyticsEngine` → `ImportanceDetector`) and reuses
+each post-event snapshot as the next pre-event snapshot: nothing is reconstructed
+or read ahead, and rejected/duplicate deliveries never reach the detector. The
+detector raises `ValueError` for a boundary whose `state_after` is not for its
+event, whose `state_before` is not the previous boundary's `state_after` (skipped or
+out-of-order events) or whose analytics counters disagree with the state.
+Re-processing an already processed event returns `duplicate: true` and changes
+nothing.
+
+### Outputs
+
+`process(boundary)` → `DetectionResult` (`duplicate`, `evaluations`, `triggers`);
+`finish()` flushes a shot still waiting for its follow-up.
+
+**`ImportanceEvaluation`** — one per decision: `source_event_id`, `source_sequence`,
+`source_event_type`, `source_clock`, `detected_at_sequence`, `category` (null when
+routine), `importance_score`, `importance_level`, `reason_codes`, `score_breakdown`,
+`related_event_ids`, `decision`, `should_comment` (true exactly when emitted),
+`trigger_id`.
+
+| `decision` | Meaning |
+|---|---|
+| `emitted` | a `CommentaryTrigger` was published |
+| `below_threshold` | scored, but under `emit_threshold` (e.g. a routine yellow card) |
+| `suppressed_cooldown` | would be emitted, but its category is cooling down; noted on the next trigger |
+| `deferred_awaiting_followup` | a `goal`/`saved` shot held for its goal/save (exactly one accepted event) |
+| `no_signal` | routine event, score 0 |
+
+**`CommentaryTrigger`** — emitted only:
+
+| Field | Meaning |
+|---|---|
+| `trigger_id` | `<match_id>_trg<source_sequence, 4 digits>`, e.g. `sim_BOU_ARS_42_trg0567`; one per source event; no clock time or randomness |
+| `match_id`, `data_origin` | identity; `"synthetic"` for simulator output |
+| `category` | `goal`, `dangerous_chance`, `momentum_shift`, `win_probability_shift`, `discipline`, `substitution`, `match_milestone` |
+| `importance_score`, `importance_level`, `priority` | integer 0–100; `low`/`medium`/`high`/`critical`; 1 (critical) … 4 (low) |
+| `team_id` | team the moment is about; `null` for match-wide moments |
+| `source_*` (`event_id`, `sequence`, `event_type`, `clock`) | what it is about: the goal event for goals, the **shot** for chances |
+| `detected_at_*` (`event_id`, `sequence`, `clock`) | the accepted event whose processing emitted it (e.g. the save for a saved shot) |
+| `reason_codes`, `score_breakdown` | codes (primary signal first); `ScoreComponent` = `code`, `points`, `category`, `counted`. Counted components sum to the score (except a goal floored at `high_min` under a custom config) |
+| `related_event_ids` | shot + linked pass for a goal, save for a chance, foul for a card |
+| `supporting_facts` | below |
+| `caveats` | `synthetic_match_data` always; plus `xg_heuristic_uncalibrated`, `big_chance_location_heuristic`, `momentum_recent_pressure_indicator`, `win_probability_equal_strength_uncalibrated`, `possession_clock_estimate` when those numbers are included |
+| `suppressed_since_previous` | cooldown-suppressed evaluations since the last trigger (max 5, newest kept) |
+
+**`SupportingFacts`** — copied from accepted events and snapshots only:
+`status_after`, `score_before`, `score_after`; `players` (`player_id`, `team_id`,
+squad display `name`, `role`: scorer, assister, shooter, chance_creator,
+goalkeeper, blocker, booked_player, fouled_player, player_on, player_off,
+kickoff_taker); `chance` (the Phase 3B/3C record: shot ID, outcome, `xg` +
+`xg_model`, `big_chance` + `big_chance_method`, distance/angle, `creation`,
+`creator_id`, `linked_pass_event_id`, plus `save_event_id`/`save_result`,
+`goal_event_id`; unavailable = `null`, never 0); `win_probability` (`before`/`after`
+as full `WinProbabilityEstimate` objects, `total_variation_distance`,
+`most_likely_before`/`_after` (null on a tie), and for drift triggers `reference`,
+`reference_event_id` (null = pre-kickoff), `drift_from_reference`); `momentum`
+(`before`/`after` `MomentumEstimate`, `pressure_team_id_before`/`_after`,
+`previous_pressure_team_id`, `quiet_seconds_before`); `team_summaries` (half-time /
+full time); `final_result` and `decisive_goal_event_id` (full time only: the
+winner's goal that gave them the lead for the last time). A merged shot + follow-up
+spans from the shot's pre-event to the follow-up's post-event snapshots.
+
+### Scoring
+
+Each event yields zero or more **signals**; a signal scores the sum of its counted
+components, clamped to 0–100. The event's score is the **maximum** signal score:
+secondary signals keep their codes (`counted: false`) but add nothing, so correlated
+signals (a goal and the probability swing it causes; a shot and the pressure it
+adds) cannot inflate one another. A goal or full time is always the primary signal.
+
+| Level | Score | Default handling |
+|---|---|---|
+| low | 0–24 | never emitted |
+| medium | 25–49 | listed, not emitted (`emit_threshold` 50) |
+| high | 50–74 | emitted |
+| critical | 75–100 | emitted, bypasses cooldowns |
+
+Goals and full time are **mandatory**: always emitted, never cooled down; a goal is
+never below `high_min`. Default points (`DEFAULT_POINTS`, configurable):
+
+| Signal | Components (points) |
+|---|---|
+| Goal | `goal` 55. One game-state code: `equaliser` 20, `go_ahead_goal` 20, `lead_change` 25 (go-ahead while the opponent led last), `two_goal_lead` 5, `extends_lead` 0, `deficit_reduced_to_one` 10, `deficit_reduced` 0. At most one timing code: `very_late_goal` 15 (2nd half, minute ≥ 88), `late_goal` 10 (≥ 80), `first_half_added_time_goal` 5. Evidence (0): `opening_goal`, `potential_winning_goal` (go-ahead from minute 85), `win_probability_swing` (TVD ≥ 0.10), `big_chance_scored`, `low_xg_goal` (xG < 0.05) |
+| Chance (one per shot) | `shot_attempt` 10; quality = larger of `chance_quality_xg` (round(100·xG), cap 55) and `big_chance` 40 — both derive from location, so only one counts; `shot_saved` 10; `big_chance_missed` 10 (missed/blocked big chance); `late_chance_close_game` 10 (≥ 80', margin ≤ 1). Evidence: `high_xg_chance` (xG ≥ 0.25), `xg_unavailable`, `followup_not_received` |
+| Momentum shift | `momentum_shift` 50; `pressure_swing` 10 or `pressure_after_quiet_spell` 5; `strong_pressure` 5 (\|score\| ≥ 55) |
+| Win-probability shift | `win_probability_shift` 50; `most_likely_outcome_changed` 5 |
+| Yellow card | `yellow_card` 30; `late_card_close_game` 10 |
+| Substitution | `substitution` 20; `goal_involved_player_substituted` 10; `booked_player_substituted` 5 |
+| Milestones | `match_kickoff` 50, `halftime` 55, `second_half_kickoff` 35, `full_time` 80 |
+
+Rationale: goals change the result, so they start in the high band, and game state
+and time remaining raise them. Chance quality reuses the existing xG/big-chance
+heuristics, and the outcome adds a little (a saved or squandered big chance is a
+talking point). Late, close context makes the same chance or card matter more.
+Momentum and probability alerts are "high, never critical" because they are model
+readings, not events. Typical values: opening goal 75, late equaliser 90, late lead
+change 95, big chance missed/saved 60, yellow 30, substitution 20. The weights are
+**hand-chosen and illustrative**, not calibrated.
+
+### Shot follow-ups
+
+A `goal`/`saved` shot is held until the next accepted event, which the contract
+requires to be its goal/save. **Save** → one `dangerous_chance` trigger about the
+shot, enriched with goalkeeper, save result and save ID; the save never gets its own
+evaluation. **Goal** → one `goal` trigger about the goal event, with the shot's
+chance facts as evidence. **Anything else** (follow-up rejected) → the shot is
+flushed on its own facts with `followup_not_received`; the score is unchanged and
+`goal_event_id` stays `null`, so no goal is claimed.
+
+### Momentum shifts
+
+`PressureMonitor` adds hysteresis to the Phase 3D momentum score. A team **enters**
+a pressure state at momentum ≥ 40 in its favour **and** decayed pressure ≥ 6.0;
+it **leaves** below 20. One action weighs < 6 (1 + 1 + 4·xG, xG < 1), so entry
+always needs more than one attacking action. Only entering is a signal
+(`pressure_swing` if the opponent held a state within 300 s this period;
+`pressure_after_quiet_spell` after ≥ 600 s balanced). Period-end markers can end a
+state but never start one, and each period starts balanced with no history, so
+Phase 3D's second-half reset is never reported as a shift or swing.
+
+### Win-probability shifts
+
+The three probabilities are one distribution; distance is total variation
+(TVD = ½·Σ|Δp|). A shift fires when TVD from the **reference** reaches 0.20. The
+reference starts as the pre-kickoff distribution and is reset by every emitted
+trigger that reports probability (drift triggers and goals). Goal and full-time
+events never produce a separate probability signal: the goal trigger carries the
+swing; full time carries the resolved result. Between goals only time moves the
+estimate, so drift means "time is changing the likely outcome" (e.g. the draw
+becoming favourite at 0-0).
+
+### Cooldowns and suppression
+
+Only the recurring categories cool down: `momentum_shift` 300 s and
+`win_probability_shift` 600 s of match clock, started by any emitted trigger that
+includes the category (primary or evidence). Cooldowns are period-local (the clock
+restarts at 45:00). Goals, full time and critical evaluations bypass them; one
+category's cooldown never affects another. Suppressed evaluations remain in the
+evaluation log and are attached to the next trigger.
+
+### Determinism and leakage
+
+Same events + config → identical evaluations, triggers and JSON. Incremental
+processing equals prefix replay after every event; partial replay (`--until`)
+does not flush a held shot. Metadata results (`final_score`, `added_time`) and
+later events are never read (altering them does not change earlier triggers; tested).
+
+### Example (seed 42, abridged)
+
+```json
+{"trigger_id": "sim_BOU_ARS_42_trg0567", "category": "goal", "importance_score": 75,
+ "importance_level": "critical", "priority": 1, "team_id": "BOU",
+ "source_event_id": "sim_BOU_ARS_42_e0567", "source_clock": {"period": 2, "minute": 56, "second": 44},
+ "reason_codes": ["goal", "opening_goal", "go_ahead_goal", "win_probability_swing", "low_xg_goal", "shot_attempt", "chance_quality_xg"],
+ "related_event_ids": ["sim_BOU_ARS_42_e0566", "sim_BOU_ARS_42_e0565"],
+ "supporting_facts": {"score_before": {"home": 0, "away": 0}, "score_after": {"home": 1, "away": 0},
+   "players": [{"player_id": "pl_155408", "team_id": "BOU", "name": "Lewis Cook", "role": "scorer"},
+               {"player_id": "pl_200785", "team_id": "BOU", "name": "Tyler Adams", "role": "assister"}],
+   "chance": {"shot_event_id": "sim_BOU_ARS_42_e0566", "xg": 0.0436, "big_chance": false, "creation": "assist"},
+   "win_probability": {"before": {"home_win": 0.267, "draw": 0.465, "away_win": 0.267},
+                       "after": {"home_win": 0.733, "draw": 0.208, "away_win": 0.059},
+                       "total_variation_distance": 0.466, "most_likely_before": "draw", "most_likely_after": "home_win"}},
+ "caveats": ["synthetic_match_data", "xg_heuristic_uncalibrated", "big_chance_location_heuristic",
+             "momentum_recent_pressure_indicator", "win_probability_equal_strength_uncalibrated"]}
+```
+
+### Guidance for the future commentary agent
+
+Comment only on emitted triggers (or medium evaluations for a ticker). Take every
+number, name and score from `supporting_facts`, so a verifier can check each claim.
+Present xG, momentum and win probability with their caveats, never as facts or
+forecasts. `potential_winning_goal` means a late lead, not a win; only the full-time
+trigger's `final_result`/`decisive_goal_event_id` say who won. Treat `null` as "not
+available". Contract 1.0 records no tactics, intentions, injuries, red cards or
+penalties; never infer them.
+
+### Limitations
+
+Weights and thresholds are hand-chosen, not tuned against real commentary or viewer
+data; scores are rankings, not probabilities. All Phase 3 limitations carry over.
+Simulated pressure is shot-dominated, so standalone momentum alerts are rare (most
+momentum entries appear as evidence on the chance that caused them). A merged shot
+trigger is published one accepted event after the shot (normally 1 s of match clock).

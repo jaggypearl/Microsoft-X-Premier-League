@@ -211,3 +211,44 @@ Append new decisions at the bottom. Format: context, decision, alternatives, rat
 - Tradeoff: probabilities plateau from 89:00 until score changes or full-time.
   This is a heuristic residual-time assumption, not a known stoppage duration.
   Reconsider with an approved announcement contract and licensed calibration data.
+
+## D-029 · 2026-10-15 · Importance detection reads event boundaries through a thin pipeline
+
+- **Context:** Phase 4 must compare each accepted event's state and analytics before and after it, without look-ahead, reconstruction or changes to Phases 1–3.
+- **Decision:** new package `backend/app/importance/`. The detector consumes an `EventBoundary` (event + `LiveMatchState` and `MatchAnalyticsSnapshot` before/after). `ImportancePipeline` wires `MatchIngestor` → `AnalyticsEngine` → `ImportanceDetector` and reuses each post-event snapshot as the next pre-event snapshot. The detector checks boundary contiguity and counters (`ValueError` on integration errors) and treats an already processed event ID as a no-op duplicate. Analytics may be absent (state-only mode). Outputs: `ImportanceEvaluation` for every decision, `CommentaryTrigger` (schema 1.0) only for emitted ones; trigger ID `<match_id>_trg<source sequence>`.
+- **Alternatives:** recompute "before" by replaying a prefix (rejected: quadratic, and invites reconstruction errors); give the detector internal access to the analytics engine (rejected: couples Phase 4 to private Phase 3 state); emit triggers for every scored event and let consumers filter (rejected: pushes rate limiting into the AI layer).
+- **Trade-offs:** one full analytics snapshot per accepted event (see D-033 / BUILD_PLAN performance). The processed-ID set grows with match length (~1,000 short strings).
+- **Reconsider when:** a streaming delivery layer needs cheaper per-event analytics, or event corrections/retractions are introduced.
+
+## D-030 · 2026-10-15 · Max-of-signals scoring with a documented points table
+
+- **Decision:** each event yields signals (goal, chance, momentum, probability, card, substitution, milestone); a signal scores the sum of its components (integers, 0–100). The event score is the **maximum** signal score; secondary signals keep their reason codes with `counted: false`. Goals and full time are always primary, mandatory (always emitted, never cooled down) and goals are floored at the high threshold. Within a chance, xG points and the big-chance flag are alternative quality measures (both from location) and only the larger counts. Levels: low < 25 ≤ medium < 50 ≤ high < 75 ≤ critical; emit threshold 50. All weights live in `ImportanceConfig` / `DEFAULT_POINTS`.
+- **Alternatives:** additive scoring across signals (rejected: a goal plus its probability swing plus momentum would inflate correlated evidence); a learned model (rejected: no labelled data; would not be explainable); emitting medium events by default (rejected: commentary overload — ~26 medium evaluations per match).
+- **Trade-offs:** weights are hand-chosen and illustrative. A high-xG goal can score lower than its own chance signal would; goals are a separate scale by design (game state and time drive goal importance).
+- **Reconsider when:** commentary or viewer feedback exists to tune weights, or contract events like penalties and red cards are added.
+
+## D-031 · 2026-10-15 · Hold a goal/saved shot for exactly one event, then merge
+
+- **Context:** a shot and its save or goal are one opportunity, but the save adds goalkeeper evidence and the goal changes the score.
+- **Decision:** a shot whose outcome is `goal` or `saved` is held (`deferred_awaiting_followup`). If the next accepted event is its follow-up (the contract requires this), they become one trigger: a `dangerous_chance` about the shot (detected at the save) or a `goal` about the goal event with the chance as evidence. Otherwise the shot is flushed on its own facts with `followup_not_received` and never claims a goal. `finish()` flushes at end of stream.
+- **Alternatives:** trigger at the shot and ignore the save (rejected: loses keeper evidence); trigger at the shot and update it later (rejected: mutating published triggers breaks determinism and verification); trigger both (rejected: double counting).
+- **Trade-offs:** merged chance triggers are published one accepted event later (normally 1 s of match clock). Importance does not depend on whether the follow-up arrives; it only enriches facts.
+- **Reconsider when:** a feed delivers follow-ups late or out of order.
+
+## D-032 · 2026-10-15 · Momentum hysteresis, probability drift and period-local cooldowns
+
+- **Decision:** momentum shifts use a pressure state with hysteresis: enter at score ≥ 40 in a team's favour and decayed pressure ≥ 6.0 (more than one action, since one action weighs < 6), leave below 20; only entries are signals; markers never start a state; each period starts balanced with no history (Phase 3D's half-time reset is not a shift). Win-probability shifts use total variation distance ≥ 0.20 from a reference distribution (pre-kickoff, then reset by each emitted trigger reporting probability, including goals); goals and full time never add a separate probability alert. Cooldowns: momentum 300 s, probability 600 s of match clock, period-local; goals, full time and critical evaluations bypass them; suppressed evaluations are attached to the next trigger.
+- **Evidence (60 generated matches):** |momentum| ≥ 40 occurs ~4.8 times per match but a 6.0 pressure floor leaves ~0.7 entries, ~60 % of them on the same shot as a chance (kept as evidence there). Drift ≥ 0.20 fires ~0.9 times per match.
+- **Alternatives:** threshold only (rejected: flicker around one value); persistence timers (rejected: a single 0.8-xG shot still persists > 60 s above 40, so time alone cannot prove multiple actions); per-event probability deltas (rejected: between goals they are tiny, so only goals would ever fire); a lower pressure floor of 5.0 (rejected: lets one big chance count as "sustained pressure").
+- **Trade-offs:** standalone momentum alerts are rare (~0.3 per match) because simulated pressure is shot-dominated.
+- **Reconsider when:** richer feeds (carries, pressures, field tilt) make pressure less shot-dependent.
+
+## D-033 · 2026-10-15 · Keep full analytics snapshots per event for now; lighter accessor proposed
+
+- **Context:** seed 42 full replay takes ~0.71–0.73 s through the importance pipeline vs ~0.31–0.34 s for the Phase 3D analytics replay. The detector itself costs ~12 µs per event (~11 ms per match); ~350 ms is one `AnalyticsEngine.snapshot()` per accepted event.
+- **Audit:** on routine events the detector reads only `momentum`, `win_probability`, `processed_events` and `last_event_id`; the chance list only on shots/goals; team totals only at half-time/full time. `snapshot()` costs ~0.27 ms for its deep copy (40 player records, all chance records) plus ~0.09 ms of total recalculation; copying just the two estimates costs ~3.5 µs. The deep copy is required by Phase 3's isolation guarantee, so it is not wasteful within Phase 3, only for Phase 4's routine events. JSON/dict round-trip copies give identical snapshots but are only 5–15 % faster. A throwaway prototype (light view on routine events, full snapshot on kick-off/shot/save/goal/half-time/full time) replayed seed 42 in ~0.36 s with identical triggers.
+- **Decision:** no change now. Within Phase 4 alone the attainable saving is ~11 ms; the prototype needs a new public `AnalyticsEngine` accessor (Phase 3 API addition) and a looser `EventBoundary` analytics type (Phase 4 contract change), which require approval.
+- **Live impact:** under 1 ms per accepted event (~0.38 ms snapshot + ~0.01 ms detection; the ~0.25 ms live state snapshot is already paid by analytics). Simulated events are ~6 s of match time apart, ~0.1 s even at 60× playback, so the cost matters for bulk replay and test time, not live processing.
+- **Proposal (needs approval):** add `AnalyticsEngine.live_estimates()` returning copies of `momentum`, `win_probability`, the counters and the newest chance record; let boundaries carry it on routine events and a full snapshot only where facts need it. Expected replay ≈ analytics replay + ~15 %.
+- **Reconsider when:** bulk replay speed matters (e.g. batch evaluation of many seeds) or a streaming API pushes many matches per process.
+

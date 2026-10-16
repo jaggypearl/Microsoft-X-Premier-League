@@ -13,7 +13,7 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 | 3B | Chance creation / big chances | ✅ 2026-10-13 |
 | 3C | xG / xA (heuristic) | ✅ 2026-10-13 |
 | 3D | Momentum / win probability | Complete 2026-10-14 |
-| 4 | Importance detection (before a later local end-to-end slice) | ⬜ |
+| 4 | Importance detection + commentary triggers | ✅ 2026-10-15 |
 | 5 | LLM-backed insight generation + verification | ⬜ |
 | 6 | Casual / analyst / broadcast views | ⬜ |
 | 7 | UI and live delivery | ⬜ |
@@ -173,9 +173,45 @@ pressure reset, no real team strengths, no actual added-time forecast. Probabili
 uses a 60-second live floor and plateaus from 89:00 unless score changes. Quiet
 period decay is observed only at subsequent accepted match-clock updates.
 
+## Phase 4 acceptance checklist
+
+- [x] Package `backend/app/importance/` (models, rules, detector, replay, cli); depends on state + analytics, never the simulator; no Phase 1–3 file changed
+- [x] `EventBoundary` input with true pre/post state and analytics snapshots via `ImportancePipeline`; contiguity/counter checks; rejected and duplicate deliveries never reach the detector; no future events or result metadata read
+- [x] 0–100 integer scoring, levels low/medium/high/critical (25/50/75), emit threshold 50; max-of-signals consolidation; documented, configurable points (`DEFAULT_POINTS`, `ImportanceConfig`)
+- [x] Goals (always high/critical, mandatory): opening, equaliser, go-ahead, lead change, two-goal lead, deficit reduced, late / very late / first-half added time, potential winning goal, probability swing as evidence
+- [x] Chances: xG / big-chance quality (max of the two), saved, missed big chance, late close context; goal/saved shots held one event and merged with their save/goal; flushed with `followup_not_received` if the follow-up is rejected
+- [x] Momentum shifts with hysteresis (enter 40 + pressure ≥ 6.0, exit 20), swing / quiet-spell reasons, period reset never reported; probability drift (TVD ≥ 0.20 from a reference) as one distribution; period-local cooldowns (300 s / 600 s) with suppressed notes
+- [x] Cards, substitutions and milestones (kick-off, half-time, second half, full time with final result and decisive goal); routine cards/subs medium at most and not emitted
+- [x] Trigger contract schema 1.0: deterministic IDs, reason codes, score breakdown, supporting facts, caveat codes, related events; no commentary text, no LLM
+- [x] CLI `python -m app.importance replay` (text, `--json`, `--important-only`, `--include-suppressed`, `--until`)
+- [x] Tests: 74 new in `tests/test_importance.py` (+ `tests/importance_scripts.py` scripted matches) covering all 25 required areas plus halftime, stoppage time, successive goals and orderings; full suite `python -m pytest -q` — **491 passed, 0 failed** (2026-10-15)
+- [x] Docs: DATA_CONTRACTS "Commentary triggers", ARCHITECTURE, DECISIONS D-029–D-033, README
+
+### Trigger counts and examples
+
+60 generated matches (seeds 1–60), default config, per match: **10.4 triggers emitted** (3.0 milestones, 3.75 chances, 2.48 goals, 0.92 probability shifts, 0.25 momentum shifts); 26.3 evaluations below threshold (cards, substitutions, second-half kick-off, ordinary shots); 7.2 shots held for a follow-up; ~895 routine events. No cooldown suppression occurred with defaults on these matches (it is exercised by scripted tests).
+
+| Match | Emitted | Below threshold | Suppressed | Held | Highlights |
+|---|---|---|---|---|---|
+| seed 42 BOU-ARS 1-0 | 7 | 25 | 0 | 4 | kick-off 50; 36:43 missed big chance 60; half-time 55; 56:09 drift 55 (draw most likely); 56:44 goal 75 (opening, go-ahead, TVD 0.466); 85:03 drift 50; full time 80 (decisive goal e0567) |
+| seed 7 HUL-BRE 1-1 | 12 | 27 | 0 | 5 | 4 chances 60–70 (late close-game bonus); 3 probability drifts; 93:10 equaliser 90 (very late); full time 80 |
+
+### Performance (seed 42, 926 events, local, median of 7)
+
+| Measurement | Result |
+|---|---|
+| Phase 3D analytics replay | 341 ms |
+| Phase 4 importance replay (validation + state + analytics + detection) | 727 ms (**+386 ms, +113 %**) |
+| `ImportanceDetector.process` | 11.8 µs mean per event; 67 µs when a trigger is built; 9.9 µs otherwise |
+| `AnalyticsEngine.snapshot()` per event (pipeline needs one) | 378 µs mean, ~350 ms per match (≈ 0.27 ms deep copy + 0.09 ms totals) |
+| Peak traced memory | 5.3 MB analytics replay vs 7.7 MB importance replay |
+
+The regression is in **full-match replay**, not live processing: under 1 ms per accepted event, while simulated events arrive ~6 s of match time apart. A prototype with a lighter analytics view on routine events replayed seed 42 in ~362 ms with identical triggers, but it needs a Phase 3 accessor and an `EventBoundary` contract change (proposal in D-033, not implemented). Script: `data/generated/benchmark_phase4.py` (git-ignored). Development-machine observations, not guarantees.
+
+### Phase 4 limitations
+
+Hand-chosen weights/thresholds (not calibrated against commentary or viewer data); scores are rankings, not probabilities. Phase 3 heuristics carry over (location-only xG, shot-dominated momentum, equal-strength probability). Standalone momentum alerts are rare (~0.3/match). Merged shot triggers are published one event after the shot. No red cards, penalties or injuries exist in contract 1.0. Replay is ~2× slower than analytics replay (D-033).
+
 ## Recommended next task (not started)
 
-**Phase 4 - Importance detection:** the complete Phase 3 Analytics Engine is ready
-as a deterministic input boundary. Agree transparent trigger rules and thresholds
-using score, chance quality, pressure and outcome estimates with their version
-and uncertainty labels. No Phase 4 implementation is authorized or started here.
+**Approval decision on D-033** (optional): whether to add a lightweight public analytics accessor to bring importance replay close to analytics-replay speed. Otherwise, **Phase 5 - LLM-backed insight generation + verification**: consume emitted `CommentaryTrigger` objects, generate grounded text from `supporting_facts` only, and verify claims against them with a deterministic fallback. Requires decisions on model/provider, credentials and cost before any implementation. Nothing from Phase 5 is started.
