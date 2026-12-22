@@ -14,10 +14,10 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 | 3C | xG / xA (heuristic) | ✅ 2026-10-13 |
 | 3D | Momentum / win probability | Complete 2026-10-14 |
 | 4 | Importance detection + commentary triggers | ✅ 2026-10-15 |
-| 5 | LLM-backed insight generation + verification | ⬜ |
-| 6 | Casual / analyst / broadcast views | ⬜ |
-| 7 | UI and live delivery | ⬜ |
-| 8 | Azure / Microsoft integrations | ⬜ |
+| 5 | AI commentary: Azure generation + verification | ✅ 2026-12-21 (refined in 5.1, same day) |
+| 6 | Casual / analyst / broadcast modes | ✅ delivered with Phase 5 (text; no UI) |
+| 7 | UI and live delivery | ⬜ (`live` command only) |
+| 8 | Azure / Microsoft integrations | 🟡 Azure OpenAI in use; nothing deployed |
 | 9 | Polish and hackathon demo | ⬜ |
 
 ## Phase 1 acceptance checklist
@@ -212,6 +212,128 @@ The regression is in **full-match replay**, not live processing: under 1 ms per 
 
 Hand-chosen weights/thresholds (not calibrated against commentary or viewer data); scores are rankings, not probabilities. Phase 3 heuristics carry over (location-only xG, shot-dominated momentum, equal-strength probability). Standalone momentum alerts are rare (~0.3/match). Merged shot triggers are published one event after the shot. No red cards, penalties or injuries exist in contract 1.0. Replay is ~2× slower than analytics replay (D-033).
 
+## Phase 5 acceptance checklist
+
+- [x] Live Azure connectivity verified: `python -m app.commentary check` answered by `gpt-4.1-mini-2025-04-14` (2026-12-21)
+- [x] Package `backend/app/commentary/`; no Phase 1–4 behaviour changed (only a new path constant in `paths.py`)
+- [x] Adaptive scheduler for three modes; major events prioritised; routine lines superseded or interrupted
+- [x] Causal facts: tests truncate a match, falsify final score, added time and seed, and require identical prompts
+- [x] Azure generation: async, quota pacing learned from headers, bounded retries, structured output, usage metrics, cache, diagnosis, fallback
+- [x] Deterministic fact check with one redraft (two for goals and full time), then fallback
+- [x] Recording, simulated playback, real-time `live` command, replay, 24-match offline evaluation
+- [x] Speech-ready text and pacing. Azure Speech adapter written but **not run against a real speech resource**
+- [x] Tests: 76 new, all offline; full suite **567 passed, 0 failed**
+- [ ] A complete 90-minute match generated with Azure. Not done: only the windows below were measured
+
+### Scheduling, 24 simulated matches (seeds 1–24, no Azure)
+
+| Per match | Broadcast | Casual | Analyst |
+|---|---|---|---|
+| Passages, mean (range) | 193 (177–204) | 71 (65–76) | 37 (34–41) |
+| Median gap, match clock | 32 s | 90 s | 184 s |
+| Longest gap in any match | 80 s | 142 s | 276 s |
+| Major events covered | 100 % | 98 % | 77 % |
+| Ordinary events covered | 100 % | 76 % | 48 % |
+
+"Covered" means the event was in the facts given to a passage; the text need not mention it. Major = shots, saves, goals, cards and period markers. The 120 s target is met for broadcast in every match; casual and analyst are sparser by design. A goal and its reaction count as two passages.
+
+### Real Azure measurements (seed 7, minute 78 to full time, 39 broadcast passages)
+
+| | First run (prompt v2) | After fixes (prompt v3) |
+|---|---|---|
+| Lines from Azure | 29 of 39 | 37 of 39 |
+| First draft accepted with no finding | 38 % | 49 % |
+| Requests rate-limited | 0 | 0 |
+| Silence between lines, median / longest (simulated) | 14 s / 49 s | 15 s / 45 s |
+| Request latency, median / p95 | 1.0 s / 1.5 s (all modes) | 1.1 s / 1.6 s |
+| Longest wait for the voice (backlog, simulated) | 12 s | 15 s |
+| Lines reusing an earlier 5-word phrase | 3 | 0 |
+
+Prompt v4 (score phrasing, restarts after goals) was checked on a 4-minute window: 8 of 9 lines from Azure. Real-time run, all modes, 5 match minutes: 15 of 16 lines from Azure, event to finished line median 1.7 s, longest 12.1 s, no passage superseded. Analyst and casual in the first run: 7 of 8 and 14 of 15 from Azure.
+
+**Cost.** The after-fixes run used 59 requests, 75,869 prompt tokens (20,224 cached) and 3,307 completion tokens: about $0.030. Extrapolated, a full match is about $0.15 for broadcast and $0.25 for all three modes. Assumed prices per 1M tokens: $0.40 input, $0.10 cached input, $1.60 output (third-party listing, not confirmed on Microsoft's page).
+
+### Phase 5 limitations
+
+- Pattern checks miss some claims. Seen in accepted text: "doubles his shots" for a player with one shot; invented mood ("Hull pressing").
+- About half of first drafts still need a redraft, mostly for invented movement or a repeated opening.
+- The model leans on stock phrases ("tries to find", "quiet moment"). Good, not elite, broadcast prose.
+- Quota of 10 requests per minute: a full match in three modes needs roughly an hour to render (about 40 minutes for broadcast alone, at the measured 7 requests per minute), or real time with `live`.
+- Playback figures use estimated speech length, not real audio.
+
+## Phase 5.1 acceptance checklist (commentary refinement, 2026-12-21)
+
+- [x] Recorded lines audited by hand against their facts; every confirmed error pattern has a rule and a regression test (`test_commentary_quality.py`)
+- [x] Checker: who won or lost the ball, who takes part in the passage, whose statistic it is, where play was, approved list of player actions
+- [x] One false sentence is removed instead of discarding the draft; style findings no longer cost a request (D-040)
+- [x] Prompt `commentary_v8`: spoken style, passage direction, rotating openings, overused words; Analyst answers a question and never sees the pass list; Casual explains one thing
+- [x] 24 complete matches scheduled and written offline; one full offline timeline saved (`full_offline_seed7`)
+- [x] Bounded Azure windows: early play, midfield, attacks, goals, quiet spells, late drama; two matches never used for tuning
+- [x] Contract 1.1 with manifest, timetable and JSON Schema (D-041)
+- [x] A complete match written by Azure in all three modes, approved by the owner; demo recording `data/generated/commentary/demo_seed7`
+- [ ] A person has listened to the result as speech
+
+### 24 complete matches, offline (seeds 1–24): median (range)
+
+| Per match | Broadcast | Casual | Analyst |
+|---|---|---|---|
+| Passages | 190 (176–203) | 71 (65–75) | 37 (34–41) |
+| Median gap between passages | 32 s (31–34) | 89 s (85–99) | 185 s (170–195) |
+| Longest gap in any match | 80 s | 142 s | 276 s |
+| Major events covered | 100 % | 98 % (91–100) | 75 % (59–97) |
+| Ordinary events covered | 100 % | 76 % | 48 % |
+
+All 53 goals called in every mode; half-time, second-half kick-off and full time exactly once; lines always in event order; no
+line superseded or stale; no fallback text fails the fact check.
+
+### Factual accuracy of accepted broadcast lines (hand audit)
+
+| Sample | Ordinary play with a flaw | Other lines with a flaw |
+|---|---|---|
+| Before Phase 5.1 | 7 of 27 (26 %) | not audited |
+| Tuning windows, seeds 3 and 7 | 4 of 33 (12 %) | 5 of 13 |
+| First unseen match, seed 20 | 4 of 15 (27 %) | 2 of 5 |
+| Second unseen match, seed 34 | 0 of 16 | 1 of 4 |
+| Full match as generated, every 4th line | 12 of 42 (29 %), 4 of them serious | not tallied |
+| **Same match after `recheck`, a different 42 lines** | **5 of 42 (12 %), none serious** | not tallied |
+
+Serious = wrong player, team, ball-holder, number or outcome. The rest are embellishments ("Brentford regrouping").
+The first unseen match showed that banning verbs one at a time does not generalise; the approved list replaced it. The full
+match then showed that 0 of 16 had been partly luck, and exposed a hole in that list (a second player right behind the first was
+skipped). The final sample shares no line with the one used to fix the rules, but it is the same match and one reviewer.
+
+### Full match with Azure (seed 7, Hull 1-1 Brentford, 297 lines)
+
+| | Broadcast | Casual | Analyst |
+|---|---|---|---|
+| Lines | 190 | 70 | 37 |
+| From Azure after `recheck` | 184 | 66 | 33 |
+| Lines reusing an earlier 5-word phrase | 16 | 16 | 5 |
+| Longest silence, pre-generated playback | 55 s | 121 s | 220 s |
+
+327 requests, 385,129 prompt and 19,451 completion tokens, about $0.18, 44 minutes. No line repeated exactly, no request
+rate-limited, nothing superseded or stale. The raw recording is `full_azure_seed7`; `recheck` changed 26 lines without new requests.
+
+### Azure use
+
+Phase 5.1 windows: 203 requests, 232,726 prompt and 12,048 completion tokens, about $0.11. 182 lines, of which 1 fell back.
+Request latency: median 0.7–1.0 s, p95 up to 2.1 s. About 1.2 drafts per line; about 1,250 prompt tokens per draft. In the final
+run 9 of 20 lines had a sentence removed or added.
+Little is served from Azure's prompt cache, because the shared prefix is close to the minimum size.
+
+| Full match, estimated beforehand | Requests | Tokens in / out | Time at current quota | Cost |
+|---|---|---|---|---|
+| Broadcast | 228 | 320,000 / 14,000 | 30–40 min | $0.15 |
+| All three modes | 356 | 483,000 / 21,000 | 45–60 min | $0.23 |
+
+### Remaining limits
+
+- Pattern rules cannot understand every sentence. Interpretation ("well-earned") passes and may be debatable.
+- A repaired line can be abrupt, because the removed sentence held the link.
+- Broadcast still lists passes in quiet spells. Good spoken rhythm, not a top professional.
+- Fallback text is true but plain.
+
 ## Recommended next task (not started)
 
-**Approval decision on D-033** (optional): whether to add a lightweight public analytics accessor to bring importance replay close to analytics-replay speed. Otherwise, **Phase 5 - LLM-backed insight generation + verification**: consume emitted `CommentaryTrigger` objects, generate grounded text from `supporting_facts` only, and verify claims against them with a deterministic fallback. Requires decisions on model/provider, credentials and cost before any implementation. Nothing from Phase 5 is started.
+**Interactive match view:** 2D pitch, scoreboard and synchronised commentary, reading a match document and a pre-generated recording
+(`manifest.json`). It needs no Azure access. Live delivery and voice come after. First, with approval, generate one full match as the demo recording.

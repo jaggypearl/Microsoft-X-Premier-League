@@ -252,3 +252,47 @@ Append new decisions at the bottom. Format: context, decision, alternatives, rat
 - **Proposal (needs approval):** add `AnalyticsEngine.live_estimates()` returning copies of `momentum`, `win_probability`, the counters and the newest chance record; let boundaries carry it on routine events and a full snapshot only where facts need it. Expected replay ≈ analytics replay + ~15 %.
 - **Reconsider when:** bulk replay speed matters (e.g. batch evaluation of many seeds) or a streaming API pushes many matches per process.
 
+## D-034 · 2026-12-21 · Azure OpenAI through the official `openai` SDK and the v1 API
+
+- **Decision:** `openai.AsyncOpenAI` with base URL `<endpoint>/openai/v1/`, which needs no API version. Setting `AZURE_OPENAI_API_VERSION` switches to `AsyncAzureOpenAI` and the dated API. Keys come from the environment or a git-ignored `.env`, parsed by a few lines of our own code (no extra dependency).
+- **Consequences:** `openai` is a new runtime dependency (with `httpx`). SDK retries are off; ours are used so that every request is counted.
+- **Reconsider when:** the deployment moves to Entra ID, or the model is retired (a third-party listing says April 2027; check in Foundry).
+
+## D-035 · 2026-12-21 · Phase 5 is near-continuous commentary, not one insight per trigger
+
+- **Decision:** at the owner's request, passages cover ordinary play as well as Phase 4 triggers, and all three audience modes (Phase 6) are included. Triggers still set priorities; the scheduler adds routine coverage around them. Phases 1–4 are unchanged.
+- **Tradeoff:** more requests (about 300 per match for three modes) in exchange for continuous coverage.
+
+## D-036 · 2026-12-21 · Group events into passages; never batch passages into one request
+
+- **Context:** the quota is 10 requests per minute, so sending several passages per request looked attractive.
+- **Decision:** one request per passage. In a batch, the model would see later events while writing earlier lines, which leaks the future. Savings come from grouping events (about 4–5 per passage), a stable system prompt that Azure can cache, tight reply limits and the response cache.
+- **Reconsider when:** never for causal playback; a non-live "highlights" product could batch.
+
+## D-037 · 2026-12-21 · Deterministic fact check, one redraft, then fallback
+
+- **Decision:** names, teams, scores, times, statistics, event types, participants, required facts and unsupported details are checked with patterns against the `FactSheet`. A hard issue blocks the text. The model gets one more draft with the findings (two for goals and full time); a call that only forgot the score has the true score added; then plain fallback text is used. Style issues (repetition, length) also cause one redraft but never discard a factually clean line.
+- **Alternatives:** a second model as judge (double cost and latency, and it can be wrong too).
+- **Tradeoff:** patterns miss unusually worded claims and sometimes reject harmless text. The first costs trust, the second only a request, so rules lean strict.
+
+## D-038 · 2026-12-21 · What commentary may not say
+
+- **Decision:** details the event contract does not hold are banned: technique, how players moved, pass type, shot placement and distance, left/right side (the contract does not define which `y` side is left), crowd, managers, formations, outside knowledge. There is no dribble event; the closest true statement is that a player kept the ball under a tackle attempt.
+- **Reconsider when:** the event contract gains those fields.
+
+## D-039 · 2026-12-21 · Speech is prepared, not required
+
+- **Decision:** every line carries spoken text, pace and pauses. An optional Azure Speech REST adapter uses standard prebuilt voices and caches audio. No real person's voice is imitated. It has not been run against a real speech resource because none exists yet.
+
+## D-040 · 2026-12-21 · Remove the false sentence before asking for a new draft
+
+- **Context:** an audit of recorded broadcast lines found factual flaws in 7 of 27 ordinary-play lines that the checker had accepted, mostly invented movement, invented turnovers and players from earlier passages. Stricter rules alone would have discarded many good drafts.
+- **Decision:** rules were added for each pattern (who won or lost the ball, who takes part in this passage, whose statistic it is). When a draft fails, the false sentence is removed if the rest passes and still says enough; otherwise a new draft is requested. Repetition and length no longer cost a request. Supersedes the redraft rule for style issues in D-037.
+- **Approved actions:** a player may only be the subject of verbs on a list (pass, touch, duel, shot). A held-out match showed that banning invented verbs one by one never catches the next one.
+- **Tradeoff:** a repaired line is shorter and can read a little abruptly. Metaphor about a team or the match stays allowed; claims about what a player's body did do not.
+
+## D-041 · 2026-12-21 · Commentary contract 1.1 for the match view
+
+- **Decision:** playback and verification details moved into their own objects; lines name their teams, players and focus event; a manifest carries teams, period lengths and a timetable. Breaking against 1.0, which nothing outside this package had read.
+- **Alternatives:** letting the frontend compute timing itself, which would duplicate the interruption rules in a second language.
+- **Reconsider when:** a live stream is added; it needs the lines but not the manifest.

@@ -5,10 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "inside-the-game"
 version = "0.1.0"
-description = "Inside the Game: synthetic Premier League match simulator (Phase 1)."
+description = "Inside the Game: synthetic Premier League matches with state, analytics and AI commentary (Phases 1-5)."
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.7,<3",
+    "openai>=2,<3",
 ]
 
 [project.optional-dependencies]

@@ -16,3 +16,4 @@ GENERATED_DIR = DATA_DIR / "generated"
 
 # Snapshot of the official sources used to build the 2026/27 rosters.
 ROSTER_SOURCES_2026_27 = SOURCES_DIR / "premier_league_2026_27"
+COMMENTARY_DIR = GENERATED_DIR / "commentary"  # recordings, response cache, audio (git-ignored)

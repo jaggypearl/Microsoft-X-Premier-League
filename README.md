@@ -2,7 +2,7 @@
 
 Microsoft × Premier League hackathon project: an interactive football-match experience that will turn a live event feed into match state, analytics and AI-assisted explanations.
 
-> **Current status: Phase 4 - Importance Detection.** Simulator, validation, authoritative match state, all Phase 3 analytics and deterministic commentary triggers are implemented. AI insights, API, frontend and Azure remain planned (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
+> **Current status: Phase 5 - AI Commentary.** Simulator, validation, authoritative match state, analytics, commentary triggers and fact-checked commentary from Azure GPT-4.1-mini in three modes are implemented. API, frontend, deployment and voice playback remain planned (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
 
 **Every match produced by this code is fictional.** Club and player names come from the official 2026/27 Premier League squad lists, but all events, statistics and results are randomly generated. Each match file says so in `metadata.data_origin = "synthetic"` and `metadata.disclaimer`.
 
@@ -404,7 +404,7 @@ Rosters are built from official Premier League sources, saved as snapshots in `d
 python -m pytest
 ```
 
-Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the Match State Engine (every sample match replayed and checked against its metadata, self-consistency after every event, rejections, duplicates), the terminal viewer, basic analytics (hand-authored cases and 30 generated seeds, aggregate counts, possession intervals, snapshot isolation and replay equivalence), chance creation and big chances (hand-authored match plus 30 generated seeds checked against an independent link oracle), heuristic xG/xA (model properties, numeric edge cases, attribution rules, 30 generated seeds), momentum and win probability, importance detection (scripted matches with known answers plus 30 generated seeds), and all CLIs.
+Tests cover the roster data, team selection, lineups, the event/match contracts, simulation invariants (every generated match is run through the production validator), reproducibility, JSON round trips, JSONL playback, the event validator (valid and corrupted matches, both modes), the Match State Engine (every sample match replayed and checked against its metadata, self-consistency after every event, rejections, duplicates), the terminal viewer, basic analytics (hand-authored cases and 30 generated seeds, aggregate counts, possession intervals, snapshot isolation and replay equivalence), chance creation and big chances (hand-authored match plus 30 generated seeds checked against an independent link oracle), heuristic xG/xA (model properties, numeric edge cases, attribution rules, 30 generated seeds), momentum and win probability, importance detection (scripted matches with known answers plus 30 generated seeds), AI commentary (scheduling, causality, fact checks, retries, quota pacing, cache, playback; always offline), and all CLIs.
 
 If the project `.venv` has no packages yet, run `pip install -e ".[dev]"` inside it first (or use any Python 3.11+ that has pydantic and pytest).
 
@@ -425,6 +425,7 @@ backend/app/
   viewer/                      developer terminal viewer: formatting, playback, cli
   analytics/                   statistics, chance creation, xG/xA, momentum, win probability: models, statistics, chance_creation, big_chances, geometry, expected_metrics, momentum, win_probability, engine, replay, cli
   importance/                  Phase 4 commentary triggers: models, rules, detector, replay, cli
+  commentary/                  Phase 5 AI commentary: facts, scheduler, prompts, Azure client, verification, live, speech, cli
 backend/tests/                 pytest suite (invariants.py wraps the validator for simulator tests)
 data/teams/                    20 club roster files + manifest.json
 data/sources/premier_league_2026_27/   official source snapshots + manual_overrides.json
@@ -541,3 +542,64 @@ not matter for live processing (see `docs/BUILD_PLAN.md`). Contract, scoring tab
 cooldowns and guidance for the future commentary agent:
 [commentary-trigger contract](docs/DATA_CONTRACTS.md#commentary-triggers-phase-4).
 
+## AI commentary (Phase 5)
+
+Near-continuous commentary written by the Azure OpenAI deployment and checked against
+the match before it is shown. Three modes describe the same events: **broadcast**
+(play-by-play), **analyst** (evidence and meaning) and **casual** (plain language).
+
+### Azure setup
+
+```powershell
+pip install -e ".[dev]"          # installs the openai package too
+Copy-Item .env.example .env       # only if you have no .env yet
+# Put the endpoint, key and deployment name in .env. It is git-ignored: never commit it.
+python -m app.commentary check    # one small real request; explains any problem
+```
+
+### Commands
+
+```powershell
+# Write commentary for minutes 50-62 of a reproducible match and save it
+python -m app.commentary generate --seed 42 --from-minute 50 --to-minute 62
+
+# All three modes for a saved match (a full match takes a long time at 10 requests per minute)
+python -m app.commentary generate data/generated/sim_BOU_ARS_42.json --modes broadcast analyst casual
+
+# Only selected stretches; and what a run would cost, without sending anything
+python -m app.commentary generate --seed 7 --windows 0-4 88-96
+python -m app.commentary generate --seed 7 --modes broadcast analyst casual --estimate
+
+# Apply the current fact check to a saved recording again (free, no Azure requests)
+python -m app.commentary recheck data/generated/commentary/full_azure_seed7 --seed 7 --output data/generated/commentary/demo_seed7
+
+# JSON Schema of the output, for the frontend
+python -m app.commentary schema
+
+# Play a match in real time, writing commentary as events arrive
+python -m app.commentary live --seed 42 --from-minute 54 --to-minute 58
+
+# No Azure: deterministic fallback text
+python -m app.commentary generate --seed 42 --offline
+
+# Print a saved recording again (free), optionally paced
+python -m app.commentary replay data/generated/commentary/sim_BOU_ARS_42/broadcast.jsonl --speed 1
+
+# Scheduler measurements over 20 matches, without Azure
+python -m app.commentary evaluate --matches 20
+
+# Optional voice: needs your own Azure Speech resource (AZURE_SPEECH_KEY, AZURE_SPEECH_REGION in .env)
+python -m app.commentary speak data/generated/commentary/sim_BOU_ARS_42/broadcast.jsonl --limit 5
+```
+
+Recordings, `manifest.json` (teams and timetable) and `report.json` (timing, checks, token use, estimated cost) go to
+`data/generated/commentary/<match_id>/`. Model replies are cached in
+`data/generated/commentary/cache/`, so repeating a command costs nothing; use
+`--no-cache` for fresh wording. Every line says whether it came from Azure or the fallback.
+
+### Limits to know about
+
+- The fact check is pattern-based: it blocks the usual inventions but cannot understand every sentence.
+- The feed has no technique, shot placement, left/right, crowd or injuries, so commentary may not mention them.
+- The deployment's quota covers real-time play in three modes, not a full match rendered at speed.
+- Speech output has only been tested against a fake server.

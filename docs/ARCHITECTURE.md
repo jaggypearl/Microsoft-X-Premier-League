@@ -15,11 +15,12 @@ This describes what **exists today** and how it fits the target design in `AGENT
 [IMPLEMENTED] Heuristic xG/xA (Phase 3C): location logistic xG per shot, xA from linked passes, derived totals
 [IMPLEMENTED] Momentum / heuristic win probability (3D)
 [IMPLEMENTED] Importance detection + commentary triggers (4): accepted event + before/after state/analytics -> scored, consolidated, rate-limited triggers
-[planned]     AI insight generation, verification, audience modes (Phases 5–6)
-[planned]     API + realtime delivery, frontend (Phase 7), Azure (Phase 8)
+[IMPLEMENTED] AI commentary (5): adaptive passages -> Azure GPT-4.1-mini -> fact check -> broadcast / analyst / casual lines (also covers the Phase 6 modes)
+[OPTIONAL]    Azure Speech adapter: written and unit-tested against a fake server, never run against a real speech resource
+[planned]     API + realtime delivery, frontend (Phase 7), Azure deployment (Phase 8)
 ```
 
-## Components (Phases 1, 2A, 2B, 3A–3D and 4)
+## Components (Phases 1–5)
 
 ```text
 backend/app/
@@ -68,12 +69,28 @@ backend/app/
 │   ├── engine.py            AnalyticsEngine: incremental consumer; calls statistics + ChanceTracker + expected metrics per applied event
 │   ├── replay.py            full/partial replay through MatchIngestor
 │   └── cli.py, __main__.py  `python -m app.analytics replay`
-└── importance/              IMPORTANCE DETECTION (Phase 4) — consumes state + analytics snapshots; never the simulator
-    ├── models.py            CommentaryTrigger (trigger schema 1.0), ImportanceEvaluation, ImportanceConfig, EventBoundary
-    ├── rules.py             pure scoring: goal, chance, card, substitution, milestone, momentum, probability signals; combine()
-    ├── detector.py          ImportanceDetector (shot follow-ups, cooldowns, probability reference) + PressureMonitor (hysteresis)
-    ├── replay.py            ImportancePipeline (MatchIngestor -> AnalyticsEngine -> detector) and full/partial replay
-    └── cli.py, __main__.py  `python -m app.importance replay`
+├── importance/              IMPORTANCE DETECTION (Phase 4) — consumes state + analytics snapshots; never the simulator
+│   ├── models.py            CommentaryTrigger (trigger schema 1.0), ImportanceEvaluation, ImportanceConfig, EventBoundary
+│   ├── rules.py             pure scoring: goal, chance, card, substitution, milestone, momentum, probability signals; combine()
+│   ├── detector.py          ImportanceDetector (shot follow-ups, cooldowns, probability reference) + PressureMonitor (hysteresis)
+│   ├── replay.py            ImportancePipeline (MatchIngestor -> AnalyticsEngine -> detector) and full/partial replay
+│   └── cli.py, __main__.py  `python -m app.importance replay`
+└── commentary/              AI COMMENTARY (Phase 5) — consumes ImportancePipeline steps; the only package that calls Azure
+    ├── models.py            MatchBook, FactSheet, CommentaryMoment, CommentaryLine, CommentaryManifest (commentary schema 1.1)
+    ├── facts.py             accepted events + snapshots -> fact lines and structured facts
+    ├── scheduler.py         ModeScheduler: intensity, grouping, when to speak, priorities
+    ├── prompts.py           versioned prompt templates per mode
+    ├── verification.py      deterministic fact checks (hard) and style checks (soft)
+    ├── fallback.py          deterministic text when the model is unavailable or keeps failing the checks
+    ├── settings.py          Azure settings from the environment / `.env` (key masked)
+    ├── azure_client.py      connectivity check, AzureGenerator (retries, metrics), error diagnosis
+    ├── rate_limit.py        quota pacing with priorities and headroom for goals
+    ├── cache.py             on-disk response cache
+    ├── pipeline.py          planner -> writer -> lines; recordings
+    ├── live.py              the same while a match plays; important moments replace routine ones
+    ├── delivery.py          simulated real-time playback (interrupt, supersede, drop stale)
+    ├── speech.py            spoken text, pacing, SSML, optional Azure Speech adapter
+    └── evaluation.py, cli.py, __main__.py  `python -m app.commentary ...`
 ```
 
 ### Data flow for one simulation
@@ -215,7 +232,8 @@ DATA_CONTRACTS.md "Expected goals and expected assists".
 - **Simulator state is not match state.** `simulator/state.py` exists only to keep generated events consistent. The authoritative Match State Engine (`app.state`) rebuilds state from metadata + events alone (a test checks it never imports the simulator), so it can later consume a real feed through the same contract.
 - **Validation context is not match state either.** `validation/context.py` keeps only what is needed to judge the next event (no statistics, no timeline). The validator depends on `app.models` only, never on the simulator, so it can validate any producer's events.
 - **Contracts are the integration point.** Downstream stages should depend on `app.models.*` and the JSON files/stream, never on simulator internals.
-- **Network isolation.** Only `app.rosters.fetch_sources` touches the network, and only when run explicitly. Building, verifying, simulating and testing are fully offline.
+- **Network isolation.** Only `app.rosters.fetch_sources` and `app.commentary` (its `check`, `generate`, `live` and `speak` commands) touch the network, and only when run explicitly. Building, verifying, simulating, analysing and testing are fully offline; `--offline` keeps commentary offline too.
+- **The model never decides facts.** It words facts supplied by Phases 1–4; its text is checked against the same facts before anyone sees it.
 - **stdout discipline.** The CLI writes only JSONL events to stdout; logs go to stderr.
 
 ## Testing approach
@@ -266,6 +284,55 @@ go-ahead goal, plus the set of processed event IDs (one per event, for duplicate
 safety). No match history is rescanned; chance records are found from the newest
 end of the list. The detector never mutates its inputs and copies every value it
 publishes, so triggers stay valid if a caller edits a snapshot afterwards.
-Triggers carry facts and caveat codes for a future AI layer but no prose; there is
-no LLM, API or delivery layer. Contract, rules and rationale: DATA_CONTRACTS.md
+Triggers carry facts and caveat codes for a future AI layer but no prose; the
+Phase 5 layer below turns them into text. Contract, rules and rationale: DATA_CONTRACTS.md
 "Commentary triggers".
+
+### AI commentary (Phase 5)
+
+```text
+event -> ImportancePipeline (validation, state, analytics, triggers)
+             │ PipelineStep
+             v
+      ModeScheduler x 3   buffer events; publish on a major event, or when the
+             │            interval for the current intensity has passed
+             v
+      CommentaryMoment    kind, priority, target length + FactSheet as of that event
+             v
+      LineWriter          prompt -> AzureGenerator -> Verifier ──ok──> CommentaryLine
+             ^                                          │ issues
+             │                    remove the false sentence, or add the missing score ──ok──> CommentaryLine
+             └──────── one more draft, with feedback ───┘ still wrong -> fallback text
+             v
+      recording (JSONL + manifest) / live output -> playback timing -> optional speech
+```
+
+**Causality.** A moment is built inside the call that handles its last event, from
+the snapshots of that event. The prompt code receives squads (`MatchBook`, taken from
+the pre-kickoff state) and the `FactSheet`; it never receives match metadata, which
+holds the final score, the seed and the planned added time. Tests cut a match short,
+falsify that metadata, and require byte-identical prompts.
+
+**Pacing.** Intensity (0–1) combines shots, turnovers, share of actions in the
+final third, momentum and late close scores over 90 match seconds. Broadcast aims for
+27 s between passages in quiet play down to 14 s at full intensity; casual 95–50 s;
+analyst 200–120 s. A passage waits for a natural break (turnover, foul, substitution)
+and is forced at 1.35 x the interval. Length is capped by how many facts there are.
+
+**Prompt.** The model gets the passage, who has the ball now, a few notes (bookings, substitutions, time since the last
+shot), its last four lines, and what to avoid: recent openings and overused words. Code decides what kind of
+passage it is (attack, scrappy, long possession, pause, lull) and rotates how lines open. The analyst gets a question, the
+statistics and only the decisive events, never the pass list. A passage with one fact asks for one short sentence.
+
+**Pre-generated or live.** `generate` writes lines before playback, so each can start on its cue. `live` writes them while
+the match runs: goals, chances and other priority 1–2 moments get fallback text if Azure needs more than 10 s, and
+routine lines that took over 25 s are dropped. `playback.delivery` tells a consumer which it has.
+
+**Quota.** The current deployment allows 10 requests and 10,000 tokens per minute.
+Real-time commentary in all three modes fits; rendering faster than real time is
+paced by the quota. Limits are re-read from Azure's response headers, a quarter is
+kept free for priority 1–2 moments, and a 429 pauses every request for the time Azure asks.
+
+**Failure behaviour.** Timeouts, 429 and 5xx: bounded retries with backoff. 401, 403, 404:
+no further requests in that run, with a diagnosis. In every case the line is still
+delivered, as fallback text marked `source: "fallback"` with the reason in `verification.failure`.

@@ -142,7 +142,7 @@ Milestones are ordered roughly by dependency, but small demonstration slices can
 | 8 | Azure/Microsoft integrations | Deployed, secured, cost-aware demo with documented configuration |
 | 9 | Polish and hackathon demo | Stable walkthrough, tests, docs, rehearsed failure fallback |
 
-**Current requested initial coding task:** Phase 1, after Phase 0 documents/contracts are set. Everything else is planned, not automatically authorized.
+**Status (2026-12-21):** Phases 0–5 are implemented, and the three audience modes of Phase 6 were delivered with Phase 5. Later phases are planned, not automatically authorized. `docs/BUILD_PLAN.md` holds the details.
 
 ## 6. Event data design principles
 
@@ -329,4 +329,6 @@ We are building something demonstrable, not a collection of disconnected buzzwor
 - Keep this file stable. Update it only when enduring project assumptions or agent behavior change; put implementation-specific detail in `docs/`.
 - When the project owner's current request is small, do not dump a giant redesign. Execute that small step well.
 
-**Current next action:** establish the event data contract and implement **Synthetic Match Simulator V1**, only when explicitly requested. Do not preemptively build the downstream pipeline.
+**Commentary rules (Phase 5):** build prompts only from a `FactSheet`, never from match metadata (it holds the final score); never put several passages in one request (it leaks later events); bump `PROMPT_VERSION` when prompt wording changes; show model text only after `Verifier`. Live Azure calls cost money and share a small per-minute quota, so tests must stay offline.
+
+**Current next action:** see "Recommended next task" in `docs/BUILD_PLAN.md`. Start it only when explicitly requested.

@@ -1,8 +1,8 @@
 # Data Contracts
 
-Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B), **basic analytics** (Phase 3A), **chance creation / big chances** (Phase 3B) **heuristic xG / xA** (Phase 3C), **momentum / win probability** (Phase 3D) and **commentary triggers** (Phase 4, trigger schema 1.0). Pydantic models in `backend/app/models/`, `backend/app/state/models.py`, `backend/app/analytics/models.py` and `backend/app/importance/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
+Status: **implemented, schema version 1.0** for roster files, match events and complete match documents, plus **event validation** (Phase 2A), **match state** (Phase 2B), **basic analytics** (Phase 3A), **chance creation / big chances** (Phase 3B) **heuristic xG / xA** (Phase 3C), **momentum / win probability** (Phase 3D), **commentary triggers** (Phase 4, trigger schema 1.0) and **AI commentary** (Phase 5, commentary schema 1.1). Pydantic models in `backend/app/models/`, `backend/app/state/models.py`, `backend/app/analytics/models.py`, `backend/app/importance/models.py` and `backend/app/commentary/models.py` are the executable definitions. If they disagree with this document, code describes current behaviour; fix whichever is wrong and record it in `docs/DECISIONS.md`.
 
-Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Basic analytics](#basic-analytics-phase-3a) · [Chance creation](#chance-creation-and-big-chances-phase-3b) · [xG / xA](#expected-goals-and-expected-assists-phase-3c) · [Momentum / win probability](#momentum-and-win-probability-phase-3d) · [Commentary triggers](#commentary-triggers-phase-4) · [Compatibility policy](#compatibility-policy)
+Contents: [General conventions](#general-conventions) · [Roster files](#roster-files) · [Match events](#match-events) · [Complete match document](#complete-match-document) · [JSON Lines stream](#json-lines-stream) · [Event validation](#event-validation) · [Match state](#match-state) · [Basic analytics](#basic-analytics-phase-3a) · [Chance creation](#chance-creation-and-big-chances-phase-3b) · [xG / xA](#expected-goals-and-expected-assists-phase-3c) · [Momentum / win probability](#momentum-and-win-probability-phase-3d) · [Commentary triggers](#commentary-triggers-phase-4) · [AI commentary](#ai-commentary-phase-5) · [Compatibility policy](#compatibility-policy)
 
 ---
 
@@ -1016,3 +1016,78 @@ data; scores are rankings, not probabilities. All Phase 3 limitations carry over
 Simulated pressure is shot-dominated, so standalone momentum alerts are rare (most
 momentum entries appear as evidence on the chance that caused them). A merged shot
 trigger is published one accepted event after the shot (normally 1 s of match clock).
+
+## AI commentary (Phase 5)
+
+Commentary schema **1.1** (Phase 5.1). This is the interface for the match view. A recording is a folder with
+`manifest.json` and one JSON Lines file per mode, one `CommentaryLine` per line, in playback order.
+`python -m app.commentary schema` prints the JSON Schema of both, for generating frontend types.
+
+1.1 replaced the fields `interrupts`, `attempts`, `rejected_issues` and `failure` of 1.0 with the `playback` and
+`verification` objects. No released consumer read 1.0, so 1.0 recordings are not migrated: generate them again.
+
+### `CommentaryLine`
+
+| Field | Meaning |
+|---|---|
+| `commentary_schema_version` | `"1.1"` |
+| `commentary_id` | `<match_id>_<mode>_<4 digits>`; deterministic; use it to drop repeated deliveries |
+| `match_id`, `data_origin` | `data_origin` is always `"synthetic"` |
+| `mode` | `broadcast`, `analyst`, `casual` |
+| `order` | 1-based playback order within the mode |
+| `kind` | `kickoff`, `play`, `chance`, `goal`, `goal_reaction`, `card`, `momentum`, `probability`, `halftime`, `second_half_kickoff`, `full_time` |
+| `priority` | 1 critical … 4 routine (same scale as triggers) |
+| `clock`, `score` | match clock and score after the last event covered |
+| `from_sequence`, `to_sequence`, `event_ids` | events the line was written from; nothing after `to_sequence` was known |
+| `focus_event_id` | the one event to highlight: the shot, goal or card, otherwise the last event covered |
+| `team_ids`, `players` | who the text names, in order; `players` items are `{player_id, team_id, name}`. IDs match rosters and events |
+| `playback` | see below |
+| `verification` | see below |
+| `trigger_id` | Phase 4 trigger behind the line, else `null` |
+| `text`, `emotion` | the words; `calm`, `building`, `excited`, `explosive`, `reflective` |
+| `speech` | `text` as spoken ("two nil"), `words_per_minute`, `estimated_seconds`, `pause_before_seconds`, `pause_after_seconds` |
+| `source` | `azure` or `fallback`; `cached` is `true` when an earlier Azure reply was reused |
+| `model`, `prompt_version` | `model` is `null` for fallback |
+| `latency_seconds` | time Azure took, all drafts included; excludes waiting for quota |
+
+**`playback`**
+
+| Field | Meaning |
+|---|---|
+| `cue_seconds` | seconds since the period kicked off (not since the match began); the line must not start earlier |
+| `delivery` | `pre_generated`: written before playback, so it can start on its cue. `live`: written while the match ran, so it exists only after `latency_seconds` plus any quota wait |
+| `interrupts` | `true`: may cut off an interruptible line that is playing, and replaces those waiting |
+| `interruptible` | `true` for priority 3–4 |
+| `expires_after_seconds` | drop the line if it has waited this long (25 s for routine lines); `null`: never drop |
+
+**`verification`**
+
+| Field | Meaning |
+|---|---|
+| `status` | `passed`: the text passed the fact check. `repaired`: false sentences were removed, or a missing score or shot result added. `fallback`: deterministic text |
+| `drafts` | model replies considered |
+| `findings`, `repairs` | what the checker reported on all drafts, and what was changed. For developers, not for display |
+| `failure` | why the model was not used, else `null` |
+
+**`manifest.json` (`CommentaryManifest`)**: `match_id`, `data_origin`, `delivery`, `prompt_version`, `home` and `away`
+(`team_id`, `name`, `short_name`, `side`), `period_length_seconds` (actual length including added time) and `tracks`. Each
+track has `mode`, `file`, `lines` and a `schedule` of `{commentary_id, period, start_seconds, end_seconds, status}`:
+a ready-made timetable for one voice, in seconds since that period kicked off, never overlapping and never before the
+cue. `status` is `played`, `interrupted`, `superseded` or `stale` (the last two are not heard). The manifest is written after the match and reveals
+its length, so a live view must not use it.
+
+**Keeping views in step.** Drive everything from one match clock. Pitch and scoreboard follow events by `sequence`; a
+line may be shown once the event at `to_sequence` has been applied, and its `score` then equals the scoreboard. Tests
+check that every ID exists in the match, that `clock` and `score` equal those of the last event, and that
+the timetable never runs ahead of the action. When playing faster than real time, spoken lines no longer fit: show text only.
+
+`goal` and `goal_reaction` share the same `clock` and `to_sequence`; `order` separates them.
+
+### `FactSheet` (internal, inside `CommentaryMoment`)
+
+The `*_lines` are the only match facts in the prompt. The structured fields (`mentionable`, `passage_players`, `beats`, `turnovers`, `signals`, `pass_chains`, `duels`, `actors`, `goals`, `stats`) are what the verifier checks against. Both come from the same accepted events and snapshots. `minute` is the football minute (clock 66:12 is minute 67).
+
+### Checker findings
+
+Hard (the sentence is removed, or the draft refused): `player_not_involved`, `not_in_this_passage`, `no_such_turnover`, `unknown_name`, `wrong_team`, `unsupported_detail`, `wrong_score`, `wrong_leader`, `wrong_time`, `wrong_statistic`, `unsupported_number`, `unqualified_estimate`, `event_did_not_happen`, `wrong_outcome`, `wrong_participants`, `future_leak`, `missing_key_fact`, `empty`.
+Soft (recorded, never costs a request): `too_long`, `repeated_opening`, `repeated_phrase`.
