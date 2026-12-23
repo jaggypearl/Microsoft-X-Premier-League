@@ -15,9 +15,10 @@ This describes what **exists today** and how it fits the target design in `AGENT
 [IMPLEMENTED] Heuristic xG/xA (Phase 3C): location logistic xG per shot, xA from linked passes, derived totals
 [IMPLEMENTED] Momentum / heuristic win probability (3D)
 [IMPLEMENTED] Importance detection + commentary triggers (4): accepted event + before/after state/analytics -> scored, consolidated, rate-limited triggers
-[IMPLEMENTED] AI commentary (5): adaptive passages -> Azure GPT-4.1-mini -> fact check -> broadcast / analyst / casual lines (also covers the Phase 6 modes)
+[IMPLEMENTED] AI commentary (5): adaptive passages -> Azure GPT-4.1-mini -> fact check -> broadcast / analyst / casual lines
 [OPTIONAL]    Azure Speech adapter: written and unit-tested against a fake server, never run against a real speech resource
-[planned]     API + realtime delivery, frontend (Phase 7), Azure deployment (Phase 8)
+[IMPLEMENTED] Match website (6): app.web builds one JSON bundle per match on this computer -> React + canvas page plays it
+[planned]     Realtime delivery (Phase 7), Azure deployment (Phase 8)
 ```
 
 ## Components (Phases 1–5)
@@ -336,3 +337,20 @@ kept free for priority 1–2 moments, and a 429 pauses every request for the tim
 **Failure behaviour.** Timeouts, 429 and 5xx: bounded retries with backoff. 401, 403, 404:
 no further requests in that run, with a diagnosis. In every case the line is still
 delivered, as fallback text marked `source: "fallback"` with the reason in `verification.failure`.
+
+## Match website (Phase 6)
+
+```text
+backend/app/web/       bundle.py  simulator + analytics + commentary -> one match bundle (no football logic of its own)
+                       server.py  standard-library server, 127.0.0.1 only: /api/teams, /api/match, built page
+frontend/src/
+├── data/              clubs (grounds), kits, emblems: plain data, one entry per club
+├── match/             timeline (clock, speed), choreography (events -> positions), choices (kit suggestions)
+├── pixel/             drawing: font, kit patterns, player sprites, stadium scene
+├── screens/           title, club choice, kit room, line-ups, match, commentary, statistics
+└── audio.ts           generated sound effects
+```
+
+- Python stays the source of truth: score, statistics, estimates and commentary come from the bundle. The browser only decides what to show at time `t`.
+- Positions are a pure function of match time, so pausing, jumping and replaying are consistent. Off-ball movement is an estimate and never flows back into data.
+- The final score is removed from the bundle's match information. Later events are in the browser's memory, but the page shows only what has happened.

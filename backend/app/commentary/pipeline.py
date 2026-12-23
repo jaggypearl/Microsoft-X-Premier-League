@@ -241,7 +241,7 @@ def save_recording(folder: Path, lines: dict[Mode, list[CommentaryLine]]) -> lis
     return paths
 
 
-def save_manifest(folder: Path, plan: MatchPlan, lines: dict[Mode, list[CommentaryLine]], delivery: str) -> Path:
+def build_manifest(plan: MatchPlan, lines: dict[Mode, list[CommentaryLine]], delivery: str) -> CommentaryManifest:
     """Everything a player needs besides the lines: teams, period lengths and, per mode, a ready-made timetable."""
     ends = {p: max((e.clock_seconds() for e in plan.events if e.period == p), default=2700 * p) for p in (1, 2)}
     tracks = []
@@ -251,10 +251,13 @@ def save_manifest(folder: Path, plan: MatchPlan, lines: dict[Mode, list[Commenta
             ScheduledLine(commentary_id=item.line.commentary_id, period=item.line.clock.period, status=item.status,
                           start_seconds=round(item.start - period_offset(item.line.clock.period, ends[1]), 2),
                           end_seconds=round(item.end - period_offset(item.line.clock.period, ends[1]), 2)) for item in timetable]))
-    manifest = CommentaryManifest(match_id=plan.book.match_id, delivery=delivery, prompt_version=PROMPT_VERSION, home=plan.book.home,
-                                  away=plan.book.away, period_length_seconds={1: ends[1], 2: ends[2] - 2700}, tracks=tracks)
+    return CommentaryManifest(match_id=plan.book.match_id, delivery=delivery, prompt_version=PROMPT_VERSION, home=plan.book.home,
+                              away=plan.book.away, period_length_seconds={1: ends[1], 2: ends[2] - 2700}, tracks=tracks)
+
+
+def save_manifest(folder: Path, plan: MatchPlan, lines: dict[Mode, list[CommentaryLine]], delivery: str) -> Path:
     path = folder / "manifest.json"
-    path.write_text(manifest.model_dump_json(indent=1), encoding="utf-8")
+    path.write_text(build_manifest(plan, lines, delivery).model_dump_json(indent=1), encoding="utf-8")
     return path
 
 

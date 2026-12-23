@@ -136,13 +136,13 @@ Milestones are ordered roughly by dependency, but small demonstration slices can
 | 2 | Event ingestion + validation + state engine | Deterministic replay yields consistent scoreboard, active players, timeline |
 | 3 | Basic analytics + meaningful-event triggers | Verified derived stats and explainable trigger rules |
 | 4 | Local end-to-end slice | Simulated event → state/analytics → a grounded insight → viewable output |
-| 5 | LLM-backed insight generation + verification | Structured facts in, validated output, reliable fallback |
-| 6 | Casual/analyst/broadcast views | Distinct treatments of the same verified facts |
-| 7 | UI and live delivery | Demonstrable updating match view and insight cards |
+| 5 | LLM-backed insight generation + verification, in casual/analyst/broadcast modes | Structured facts in, validated output, reliable fallback; three treatments of the same verified facts |
+| 6 | Interactive 2D match visualization (website) | Demonstrable match view with synchronised commentary, from a pre-generated recording |
+| 7 | Live delivery | The match view updates from a running match instead of a recording |
 | 8 | Azure/Microsoft integrations | Deployed, secured, cost-aware demo with documented configuration |
 | 9 | Polish and hackathon demo | Stable walkthrough, tests, docs, rehearsed failure fallback |
 
-**Status (2026-12-21):** Phases 0–5 are implemented, and the three audience modes of Phase 6 were delivered with Phase 5. Later phases are planned, not automatically authorized. `docs/BUILD_PLAN.md` holds the details.
+**Status (2026-12-22):** Phases 0–6 are implemented, including the three audience modes and the website. Later phases are planned, not automatically authorized. `docs/BUILD_PLAN.md` holds the details.
 
 ## 6. Event data design principles
 

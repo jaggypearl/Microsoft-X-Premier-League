@@ -2,7 +2,7 @@
 
 Microsoft × Premier League hackathon project: an interactive football-match experience that will turn a live event feed into match state, analytics and AI-assisted explanations.
 
-> **Current status: Phase 5 - AI Commentary.** Simulator, validation, authoritative match state, analytics, commentary triggers and fact-checked commentary from Azure GPT-4.1-mini in three modes are implemented. API, frontend, deployment and voice playback remain planned (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
+> **Current status: Phase 6 - 8-bit match website.** Pick two clubs and their kits, then watch the simulated match with commentary in three modes. It runs on your own computer. Live delivery, deployment and voice playback remain planned (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
 
 **Every match produced by this code is fictional.** Club and player names come from the official 2026/27 Premier League squad lists, but all events, statistics and results are randomly generated. Each match file says so in `metadata.data_origin = "synthetic"` and `metadata.disclaimer`.
 
@@ -17,6 +17,24 @@ Microsoft × Premier League hackathon project: an interactive football-match exp
 - Rebuilds the authoritative match state (score, goals, clock and status, who is on the pitch, substitutions, yellow cards, possession, timeline) from validated events only, either from a saved match or a live JSON Lines stream.
 - Decides which moments deserve commentary: scores every accepted event 0–100, consolidates related signals and emits structured, verifiable commentary triggers (no AI, no text generation).
 - Shows a match in the terminal as readable text (lineups, a paced event feed with player names, final score) for development and debugging.
+
+## The website (Phase 6)
+
+Needs the Python setup below plus Node.js 20.19 or newer.
+
+```powershell
+npm --prefix frontend install          # once
+npm --prefix frontend run build        # once, and after every change in frontend/src
+python -m app.web --open               # http://127.0.0.1:8000, on this computer only
+```
+
+- **New match** simulates any two clubs in a few seconds, free and offline. Its commentary uses built-in phrases.
+- **Featured: Hull v Brentford** plays the AI-written commentary if `data/generated/commentary/demo_seed7` exists. That folder is not in Git, so a fresh clone falls back to built-in phrases.
+- The same clubs and **match code** always give the same match.
+- Keys: `Space` play/pause, arrows 30 seconds back/forward, `N` next chance, `M` sound.
+- While changing the website: keep `python -m app.web` running and use `npm --prefix frontend run dev`. Tests: `npm --prefix frontend test`.
+
+What is real and what is not: the ball and the players named in an event follow the simulation. Everybody else's position is an estimate for the picture only. Kits are pixel versions of the real 2026/27 designs without crests, sponsors or maker's marks; goalkeeper colours marked `*` could not be confirmed (sources in `frontend/src/data/kits.ts`). Players share one build and face; they are not likenesses.
 
 ## Setup (Windows / VS Code, Python 3.11+)
 

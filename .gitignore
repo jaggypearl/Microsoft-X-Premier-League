@@ -34,3 +34,6 @@ Thumbs.db
 
 # Local reference material (design guides, ZIPs). Never commit.
 references/
+
+# Website dependencies (dist/ is ignored above)
+node_modules/

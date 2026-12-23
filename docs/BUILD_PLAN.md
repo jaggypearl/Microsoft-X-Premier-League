@@ -14,9 +14,9 @@ Status legend: ✅ done · 🟡 in progress · ⬜ not started. Phases follow `A
 | 3C | xG / xA (heuristic) | ✅ 2026-10-13 |
 | 3D | Momentum / win probability | Complete 2026-10-14 |
 | 4 | Importance detection + commentary triggers | ✅ 2026-10-15 |
-| 5 | AI commentary: Azure generation + verification | ✅ 2026-12-21 (refined in 5.1, same day) |
-| 6 | Casual / analyst / broadcast modes | ✅ delivered with Phase 5 (text; no UI) |
-| 7 | UI and live delivery | ⬜ (`live` command only) |
+| 5 | AI commentary: Azure generation + verification, in casual / analyst / broadcast modes | ✅ 2026-12-21 (refined in 5.1, same day) |
+| 6 | Interactive 2D match visualization (website) | ✅ 2026-12-22, awaiting owner review |
+| 7 | Live delivery | ⬜ (`live` command only) |
 | 8 | Azure / Microsoft integrations | 🟡 Azure OpenAI in use; nothing deployed |
 | 9 | Polish and hackathon demo | ⬜ |
 
@@ -333,7 +333,15 @@ Little is served from Azure's prompt cache, because the shared prefix is close t
 - Broadcast still lists passes in quiet spells. Good spoken rhythm, not a top professional.
 - Fallback text is true but plain.
 
+## Phase 6 acceptance checklist (website, 2026-12-22)
+
+- [x] Any two of the 20 clubs; home, away and third kits plus three goalkeeper kits per club; look-alike warning
+- [x] Full 8-bit pitch, numbered players in the chosen kits, animated crowd, a distinct ground for every club
+- [x] Commentary in three modes, statistics, estimates, events, line-ups, substitutions, cards, goals
+- [x] Play, pause, jump, five speeds, next chance, sound; usable by keyboard; works at phone, tablet and desktop sizes
+- [x] Tests: ball and player at every pass and shot, 22 players at all times, no jumps, no early lines, suggested kits never clash in all 380 fixtures
+- [ ] 22 of 60 goalkeeper colours could not be confirmed (marked `*` on screen)
+
 ## Recommended next task (not started)
 
-**Interactive match view:** 2D pitch, scoreboard and synchronised commentary, reading a match document and a pre-generated recording
-(`manifest.json`). It needs no Azure access. Live delivery and voice come after. First, with approval, generate one full match as the demo recording.
+**Owner review of the website**, then Phase 7 (live delivery) or, with approval for the cost, AI commentary recordings for more matches.

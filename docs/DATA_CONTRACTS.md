@@ -1091,3 +1091,20 @@ The `*_lines` are the only match facts in the prompt. The structured fields (`me
 
 Hard (the sentence is removed, or the draft refused): `player_not_involved`, `not_in_this_passage`, `no_such_turnover`, `unknown_name`, `wrong_team`, `unsupported_detail`, `wrong_score`, `wrong_leader`, `wrong_time`, `wrong_statistic`, `unsupported_number`, `unqualified_estimate`, `event_did_not_happen`, `wrong_outcome`, `wrong_participants`, `future_leak`, `missing_key_fact`, `empty`.
 Soft (recorded, never costs a request): `too_long`, `repeated_opening`, `repeated_phrase`.
+
+## Match bundle (Phase 6)
+
+`GET /api/match?home=ARS&away=LIV&seed=5` on the local server (`app.web`). `seed` is optional. Errors: `{"error": "..."}` with status 400, 404 or 500. `GET /api/teams` returns `teams` and the `demo` fixture.
+
+| Field | Meaning |
+|---|---|
+| `bundle_version` | `"1.0"` |
+| `data_origin` | always `"synthetic"` |
+| `metadata` | `MatchMetadata` **without** `final_score`, so the page cannot reveal it |
+| `period_length_seconds` | `{"1": ..., "2": ...}` as in the commentary manifest |
+| `events` | the event contract 1.0, unchanged |
+| `analytics` | one entry per accepted event, first entry before kick-off (`sequence` 0): `score` `[home, away]`, `momentum` (-100 to 100), `win` `[home, draw, away]`, and `home` / `away` numbers. `possession` is null while unknown |
+| `commentary` | per mode, the lines that would be heard: `id`, `period`, `start` and `end` (seconds since the period began), `minute`, `to_sequence`, `kind`, `priority`, `emotion`, `text`, `source` |
+| `commentary_source` | `"azure"` (a recording that fits this exact match) or `"template"` |
+
+A match ID does not fully identify a match: the same teams and seed give a different match when the fixture was drawn at random. A recording is therefore used only if every line's clock and players fit the events.

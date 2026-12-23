@@ -296,3 +296,12 @@ Append new decisions at the bottom. Format: context, decision, alternatives, rat
 - **Decision:** playback and verification details moved into their own objects; lines name their teams, players and focus event; a manifest carries teams, period lengths and a timetable. Breaking against 1.0, which nothing outside this package had read.
 - **Alternatives:** letting the frontend compute timing itself, which would duplicate the interruption rules in a second language.
 - **Reconsider when:** a live stream is added; it needs the lines but not the manifest.
+
+## D-042 · 2026-12-22 · The website: React, canvas and a standard-library server
+
+- **Decision:** React + TypeScript + Vite; the ground is drawn on a 480x300 canvas and enlarged without smoothing. A small server on Python's standard library builds matches on request, on this computer only. Owner chose the 8-bit style and approved the framework.
+- **Alternatives:** SVG (about 1,500 animated spectators and 22 sprites are heavy as page elements); FastAPI (a new dependency for two addresses; reconsider with live delivery).
+- **Commentary:** chosen matches use template lines, because three AI modes take about 45 minutes and cost about $0.20 per match. The featured match uses its recording.
+- **Off-ball players:** all 22 are shown, with a visible note that positions away from the ball are approximate. Owner's choice.
+- **Kits:** redrawn from published 2026/27 designs. No crests, sponsors or maker's marks; our own emblems instead. Unconfirmed goalkeeper colours are marked on screen.
+- **Phases:** the website became Phase 6. Audience modes, the former Phase 6, belong to Phase 5; live delivery is Phase 7.
