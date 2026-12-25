@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Kit } from '../pixel/kit'
 import { drawPortrait } from '../pixel/portraits'
-import { drawModel, emblemSprite, MODEL_H, MODEL_W } from '../pixel/sprites'
+import { drawModel, emblemSprite, MODEL_H, MODEL_W, PLAYER_H, PLAYER_W, playerSprite } from '../pixel/sprites'
 import type { Mode } from '../types'
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -28,6 +28,17 @@ export function Model({ kit, number, keeper, scale, still }: { kit: Kit; number?
     return () => clearInterval(timer)
   }, [kit, number, keeper, still])
   return <canvas ref={ref} width={MODEL_W} height={MODEL_H} className="pixels" style={{ width: MODEL_W * scale, height: MODEL_H * scale }} aria-hidden="true" />
+}
+
+/** A player as they look on the pitch. */
+export function Figure({ kit, number, keeper, scale }: { kit: Kit; number: number | null; keeper: boolean; scale: number }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const ctx = ref.current!.getContext('2d')!
+    ctx.clearRect(0, 0, PLAYER_W, PLAYER_H)
+    ctx.drawImage(playerSprite(kit, number, 0, false, keeper), 0, 0)
+  }, [kit, number, keeper])
+  return <canvas ref={ref} width={PLAYER_W} height={PLAYER_H} className="pixels" style={{ width: PLAYER_W * scale, height: PLAYER_H * scale }} aria-hidden="true" />
 }
 
 export function Portrait({ mode, talking, size }: { mode: Mode; talking: boolean; size: number }) {

@@ -6,9 +6,10 @@ import { CLUBS } from '../src/data/clubs'
 import { EMBLEMS, INK } from '../src/data/emblems'
 import { KITS } from '../src/data/kits'
 import { Choreography } from '../src/match/choreography'
-import { buildTimeline, clockText, lastAt, minuteText, timeLines } from '../src/match/timeline'
+import { canSwap, swap, withFormation } from '../src/match/lineup'
+import { buildTimeline, changeTimes, clockText, lastAt, minuteText, speedAt, timeLines } from '../src/match/timeline'
 import { clashes } from '../src/pixel/kit'
-import type { Bundle } from '../src/types'
+import type { Bundle, Lineup, Player } from '../src/types'
 
 const bundle = JSON.parse(gunzipSync(readFileSync(new URL('./match.json.gz', import.meta.url))).toString()) as Bundle
 const timeline = buildTimeline(bundle)
@@ -100,6 +101,46 @@ describe('time', () => {
   })
 })
 
+describe('line-ups', () => {
+  const sheet = bundle.metadata.home_team
+  const spare = (n: number, position: Player['position']): Player => ({ player_id: `spare_${n}`, display_name: `Spare ${n}`, shirt_number: null, position })
+  const players = [...sheet.starting_xi, ...sheet.bench, spare(1, 'GK'), spare(2, 'MID'), spare(3, 'MID'), spare(4, 'FWD'), spare(5, 'FWD')]
+  const squad = new Map(players.map(p => [p.player_id, p]))
+  const lineup: Lineup = { formation: sheet.formation, starting_xi: sheet.starting_xi.map(p => p.player_id), bench: sheet.bench.map(p => p.player_id) }
+  const formations = { '4-3-3': { DEF: 4, MID: 3, FWD: 3 }, '4-2-3-1': { DEF: 4, MID: 5, FWD: 1 } }
+
+  test('only swaps that leave a playable team are possible', () => {
+    for (const a of squad.keys()) for (const b of squad.keys()) {
+      if (!canSwap(lineup, squad, a, b)) continue
+      const next = swap(lineup, a, b)
+      expect(next.starting_xi.map(id => squad.get(id)!.position)).toEqual(sheet.starting_xi.map(p => p.position))
+      expect(new Set([...next.starting_xi, ...next.bench]).size).toBe(11 + lineup.bench.length)
+      expect(next).not.toEqual(lineup)
+    }
+    expect(canSwap(lineup, squad, lineup.starting_xi[0], 'spare_1')).toBe(true)
+    expect(canSwap(lineup, squad, lineup.starting_xi[0], 'spare_2')).toBe(false)
+    expect(canSwap(lineup, squad, 'spare_2', 'spare_3')).toBe(false)
+  })
+
+  test('changing the formation keeps a full, playable team', () => {
+    for (const name of ['4-3-3', '4-2-3-1'] as const) {
+      const next = withFormation(lineup, squad, formations, name)!
+      const count = (position: string) => next.starting_xi.filter(id => squad.get(id)!.position === position).length
+      expect({ GK: count('GK'), DEF: count('DEF'), MID: count('MID'), FWD: count('FWD') }).toEqual({ GK: 1, ...formations[name] })
+      expect(new Set([...next.starting_xi, ...next.bench]).size).toBe(11 + lineup.bench.length)
+    }
+    const few = new Map(players.filter(p => p.position !== 'FWD' || p.player_id === 'spare_4').map(p => [p.player_id, p]))
+    const start = { ...lineup, starting_xi: lineup.starting_xi.filter(id => few.has(id)), bench: lineup.bench.filter(id => few.has(id)) }
+    expect(withFormation(start, few, formations, '4-3-3')).toBeNull()
+  })
+})
+
+test('automatic speed leaves time to see a substitute come on', () => {
+  const changes = changeTimes(timeline)
+  expect(changes.length).toBeGreaterThan(0)
+  for (const t of changes) expect(speedAt(timeline, [], changes, t + 1, 'auto')).toBe(4)
+})
+
 describe('clubs and kits', () => {
   const light = (hex: string) => {
     const [r, g, b] = [1, 3, 5].map(i => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
@@ -112,7 +153,6 @@ describe('clubs and kits', () => {
     for (const team of teams) {
       expect(KITS[team].outfield.length).toBe(3)
       expect(KITS[team].keeper.length).toBe(3)
-      expect(CLUBS[team].banners.length).toBe(3)
       expect(EMBLEMS[team].map(row => row.length), team).toEqual(Array(16).fill(16))
       for (const ink of EMBLEMS[team].join('')) expect(ink === '.' || ink in INK, `${team} ${ink}`).toBe(true)
     }

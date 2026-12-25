@@ -16,6 +16,7 @@ All probabilities come from app/simulator/config.py and are illustrative only.
 
 from __future__ import annotations
 
+import hashlib
 import random
 
 from app.models.events import (
@@ -50,12 +51,13 @@ from app.models.match import (
     MatchDocument,
     MatchMetadata,
     SimulationSettings,
+    TeamSheet,
     TeamStyle,
 )
 from app.models.roster import Position, TeamRoster
 from app.rosters.loader import load_all_rosters
 from app.simulator import config
-from app.simulator.lineups import build_team_sheet
+from app.simulator.lineups import LineupChoice, build_chosen_sheet, build_team_sheet
 from app.simulator.state import SimulationState, SubstitutionWindow, TeamState
 from app.simulator.team_selection import select_teams
 
@@ -519,9 +521,23 @@ def plan_substitutions(team: TeamState, rng: random.Random, max_substitutions: i
     return windows
 
 
+def lineup_code(sheets: tuple[TeamSheet, ...]) -> str:
+    """A short code for these exact line-ups, so that different matches never share an ID."""
+    text = "|".join(",".join([s.formation] + [p.player_id for p in s.starting_xi + s.bench]) for s in sheets)
+    return "xi" + hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
 def new_seed() -> int:
     """A fresh random seed (recorded in the output so the match can be replayed)."""
     return random.SystemRandom().randrange(1, 2**31)
+
+
+def automatic_sheets(
+    rng: random.Random, rosters: dict[str, TeamRoster], home: str | None, away: str | None
+) -> tuple[TeamSheet, TeamSheet]:
+    """The clubs and line-ups a match starts from when nobody picks the players."""
+    home_id, away_id = select_teams(rng, list(rosters), home, away)
+    return build_team_sheet(rosters[home_id], rng), build_team_sheet(rosters[away_id], rng)
 
 
 def generate_match(
@@ -534,11 +550,16 @@ def generate_match(
     home_advantage: float = config.DEFAULT_HOME_ADVANTAGE,
     max_substitutions: int = config.MAX_SUBSTITUTIONS,
     match_id: str | None = None,
+    lineups: dict[str, LineupChoice] | None = None,
 ) -> MatchDocument:
     """Simulate one full match and return the validated MatchDocument.
 
     Everything random flows from a single ``random.Random(seed)``, so the same
     seed, teams, settings and roster data always produce the same match.
+
+    ``lineups`` maps team IDs to hand-picked line-ups. The automatic ones are
+    still drawn, so picking exactly those gives exactly the automatic match.
+    Any other choice gives another match, and therefore another match ID.
     """
     if seed is None:
         seed = new_seed()
@@ -546,10 +567,14 @@ def generate_match(
     rosters = rosters if rosters is not None else load_all_rosters()
     team_styles = team_styles or {}
 
-    home_id, away_id = select_teams(rng, list(rosters), home, away)
-    home_sheet = build_team_sheet(rosters[home_id], rng)
-    away_sheet = build_team_sheet(rosters[away_id], rng)
-    match_id = match_id or f"sim_{home_id}_{away_id}_{seed}"
+    automatic = automatic_sheets(rng, rosters, home, away)
+    sheets = tuple(
+        build_chosen_sheet(rosters[sheet.team_id], lineups[sheet.team_id]) if lineups and sheet.team_id in lineups else sheet
+        for sheet in automatic
+    )
+    home_sheet, away_sheet = sheets
+    home_id, away_id = home_sheet.team_id, away_sheet.team_id
+    match_id = match_id or f"sim_{home_id}_{away_id}_{seed}" + ("" if sheets == automatic else f"_{lineup_code(sheets)}")
 
     def team_state(sheet, is_home: bool) -> TeamState:
         style = team_styles.get(sheet.team_id, TeamStyle())

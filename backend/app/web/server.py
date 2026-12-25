@@ -1,10 +1,11 @@
-"""A small local web server on the standard library: two JSON endpoints plus the built website.
+"""A small local web server on the standard library: three JSON endpoints plus the built website.
 
 It listens on this computer only and makes no network calls. It is for local use and demos, not for hosting.
 """
 
 import json
 import logging
+from collections.abc import Callable
 from functools import lru_cache
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
@@ -12,15 +13,19 @@ from urllib.parse import parse_qs, urlsplit
 
 from app.paths import REPO_ROOT
 from app.simulator.engine import new_seed
-from app.web.bundle import DEMO, BundleError, build_bundle, list_teams
+from app.web.bundle import DEMO, BundleError, build_bundle, list_squads, list_teams
 
 SITE_DIR = REPO_ROOT / "frontend" / "dist"
 _building = Lock()   # one match at a time: building is CPU work
 
 
 @lru_cache(maxsize=8)
-def match_json(home: str, away: str, seed: int) -> bytes:
-    return json.dumps(build_bundle(home, away, seed), ensure_ascii=False, separators=(",", ":")).encode()
+def match_json(home: str, away: str, seed: int, home_lineup: str | None, away_lineup: str | None) -> bytes:
+    return to_json(build_bundle(home, away, seed, home_lineup, away_lineup))
+
+
+def to_json(value: dict) -> bytes:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -33,9 +38,11 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         url = urlsplit(self.path)
         if url.path == "/api/teams":
-            self.reply(200, json.dumps({"teams": list_teams(), "demo": DEMO}, ensure_ascii=False).encode())
+            self.reply(200, to_json({"teams": list_teams(), "demo": DEMO}))
+        elif url.path == "/api/squads":
+            self.answer(url.query, lambda query, *fixture: to_json(list_squads(*fixture)))
         elif url.path == "/api/match":
-            self.match(parse_qs(url.query))
+            self.answer(url.query, self.match)
         elif url.path.startswith("/api/"):
             self.problem(404, "No such address.")
         elif not (SITE_DIR / "index.html").is_file():
@@ -43,15 +50,22 @@ class Handler(SimpleHTTPRequestHandler):
         else:
             super().do_GET()
 
-    def match(self, query: dict[str, list[str]]) -> None:
+    @staticmethod
+    def match(query: dict[str, list[str]], home: str, away: str, seed: int) -> bytes:
+        lineups = [query.get(name, [None])[0] for name in ("home_lineup", "away_lineup")]
+        with _building:
+            return match_json(home, away, seed, *lineups)
+
+    def answer(self, text: str, build: Callable[..., bytes]) -> None:
+        """Both fixture addresses take home, away and seed, and fail in the same ways."""
+        query = parse_qs(text)
         try:
             seed = int(query["seed"][0]) if "seed" in query else new_seed()
             home, away = query["home"][0], query["away"][0]
         except (KeyError, ValueError):
             return self.problem(400, "Give home, away and, optionally, a whole number as seed.")
         try:
-            with _building:
-                body = match_json(home, away, seed)
+            body = build(query, home, away, seed)
         except BundleError as error:
             return self.problem(400, str(error))
         except Exception:

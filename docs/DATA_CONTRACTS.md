@@ -1096,6 +1096,10 @@ Soft (recorded, never costs a request): `too_long`, `repeated_opening`, `repeate
 
 `GET /api/match?home=ARS&away=LIV&seed=5` on the local server (`app.web`). `seed` is optional. Errors: `{"error": "..."}` with status 400, 404 or 500. `GET /api/teams` returns `teams` and the `demo` fixture.
 
+Optional `home_lineup` and `away_lineup` choose the players: `formation;starting eleven;bench`, with player IDs separated by commas, e.g. `4-3-3;pl_1,...;pl_12,...`. The eleven must fit the formation by registered position; the bench holds up to 9; nobody twice. Within a position, the order given is the order from the team's left to its right. Anything else is refused with status 400.
+
+`GET /api/squads?home=ARS&away=LIV&seed=5` returns `formations` (players per position) and, for `home` and `away`, `players` (everyone who can be picked, as in the line-ups) and `lineup` (`formation`, `starting_xi`, `bench`): the line-up this match uses if none is sent. Sending exactly that line-up gives exactly the same match. Any other choice gives another match, whose `match_id` ends in `_xi` and a code made from both line-ups.
+
 | Field | Meaning |
 |---|---|
 | `bundle_version` | `"1.0"` |
@@ -1107,4 +1111,4 @@ Soft (recorded, never costs a request): `too_long`, `repeated_opening`, `repeate
 | `commentary` | per mode, the lines that would be heard: `id`, `period`, `start` and `end` (seconds since the period began), `minute`, `to_sequence`, `kind`, `priority`, `emotion`, `text`, `source` |
 | `commentary_source` | `"azure"` (a recording that fits this exact match) or `"template"` |
 
-A match ID does not fully identify a match: the same teams and seed give a different match when the fixture was drawn at random. A recording is therefore used only if every line's clock and players fit the events.
+A match ID does not fully identify a match: the same teams, line-ups and seed give a different match when the fixture was drawn at random. A recording is therefore used only if every line's clock and players fit the events.

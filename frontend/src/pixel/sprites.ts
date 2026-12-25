@@ -77,6 +77,31 @@ export function playerSprite(kit: Kit, number: number | null, pose: Pose, left: 
   return c
 }
 
+export const BALL = 11
+const TURNS = 12
+const balls: HTMLCanvasElement[] = []
+
+/** White with a red, a green and a blue wave that meet in the middle, and a touch of gold, after the 2026 World Cup ball. */
+export function ballSprite(turn: number): HTMLCanvasElement {
+  const index = ((turn % TURNS) + TURNS) % TURNS
+  if (balls[index]) return balls[index]
+  const [c, ctx] = canvas(BALL, BALL)
+  const middle = (BALL - 1) / 2
+  for (let y = 0; y < BALL; y++) for (let x = 0; x < BALL; x++) {
+    const [dx, dy] = [x - middle, y - middle]
+    const distance = Math.hypot(dx, dy)
+    if (distance > middle - 0.4) continue
+    const third = (Math.PI * 2) / 3
+    const angle = Math.atan2(dy, dx) + distance * 0.32 + (index / TURNS) * Math.PI * 2 + Math.PI * 4
+    const wave = Math.floor(angle / third) % 3
+    const within = (angle % third) / third
+    ctx.fillStyle = distance < 0.5 ? '#f2b632' : within < 0.56 ? ['#e4202c', '#12a150', '#1f5fe0'][wave] : '#ffffff'
+    ctx.fillRect(x, y, 1, 1)
+  }
+  outline(c, ctx)
+  return (balls[index] = c)
+}
+
 export const MODEL_W = 34
 export const MODEL_H = 56
 

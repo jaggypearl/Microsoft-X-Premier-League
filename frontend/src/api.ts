@@ -1,4 +1,4 @@
-import type { Bundle, Fixture, TeamsReply } from './types'
+import type { Bundle, Fixture, Lineup, Side, Squads, TeamsReply } from './types'
 
 async function get<T>(path: string): Promise<T> {
   let reply: Response
@@ -13,4 +13,9 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const loadTeams = () => get<TeamsReply>('/api/teams')
-export const loadMatch = ({ home, away, seed }: Fixture) => get<Bundle>(`/api/match?home=${home}&away=${away}&seed=${seed}`)
+const address = (name: string, { home, away, seed }: Fixture) => `/api/${name}?home=${home}&away=${away}&seed=${seed}`
+const written = ({ formation, starting_xi, bench }: Lineup) => encodeURIComponent([formation, starting_xi, bench].join(';'))
+
+export const loadSquads = (fixture: Fixture) => get<Squads>(address('squads', fixture))
+export const loadMatch = (fixture: Fixture, lineups: Record<Side, Lineup>) =>
+  get<Bundle>(`${address('match', fixture)}&home_lineup=${written(lineups.home)}&away_lineup=${written(lineups.away)}`)

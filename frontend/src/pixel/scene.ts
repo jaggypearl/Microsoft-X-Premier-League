@@ -3,28 +3,35 @@
 import { CLUBS, type Club } from '../data/clubs'
 import { hash, type Choreography, type Place } from '../match/choreography'
 import type { Player, Side } from '../types'
+import { mix } from './color'
 import { drawText, plain, textWidth } from './font'
 import type { Kit } from './kit'
-import { emblemSprite, playerSprite, type Pose } from './sprites'
+import { BALL, ballSprite, playerSprite, type Pose } from './sprites'
 
-export const WIDTH = 480
-export const HEIGHT = 300
-const PITCH = { x: 46, y: 53, w: 388, h: 204 }
-const ROOF = 7
+export const PITCH = { w: 388, h: 204 }
+const APRON = 6      // grass outside the lines
+const BOARD = 9
+const SIDE_BOARD = 4
 const LINE = '#e9f0dc'
 const DARK = '#14162a'
+const SHADE = '#1c2036'   // the stands lie in this shadow, so that the pitch is what you look at
 const FACES = ['#f0c9a0', '#d9a06c', '#a86f46', '#7a4b30', '#c98d5f']
 
 export interface TeamLook { kit: Kit; keeper: Kit }
-export type Mood = 'calm' | 'excited'
 
-const toScreen = ({ u, v }: Place) => ({ x: PITCH.x + (u / 100) * PITCH.w, y: PITCH.y + (v / 100) * PITCH.h })
+/** Scene pixels around the pitch on each side. All drawing uses pitch coordinates: 0,0 is the top left corner flag. */
+export interface Frame { left: number; top: number; right: number; bottom: number }
 
-function layer(): [HTMLCanvasElement, CanvasRenderingContext2D] {
+const toScreen = ({ u, v }: Place) => ({ x: (u / 100) * PITCH.w, y: (v / 100) * PITCH.h })
+
+export const sizeOf = (f: Frame) => ({ width: f.left + PITCH.w + f.right, height: f.top + PITCH.h + f.bottom })
+
+function layer(frame: Frame): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas')
-  c.width = WIDTH
-  c.height = HEIGHT
-  return [c, c.getContext('2d')!]
+  Object.assign(c, sizeOf(frame))
+  const ctx = c.getContext('2d')!
+  ctx.translate(frame.left, frame.top)
+  return [c, ctx]
 }
 
 // --- pitch -----------------------------------------------------------------
@@ -52,9 +59,10 @@ function ellipse(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: numb
 }
 
 function drawPitch(ctx: CanvasRenderingContext2D, club: Club) {
-  const { x, y, w, h } = PITCH
+  const { w, h } = PITCH
+  const [x, y] = [0, 0]
   ctx.fillStyle = club.grass[1]
-  ctx.fillRect(33, 46, WIDTH - 66, HEIGHT - 46 - 36)
+  ctx.fillRect(-APRON - 8, -APRON, w + 2 * APRON + 16, h + 2 * APRON)
   for (let i = 0; i < w; i += 2)
     for (let j = 0; j < h; j += 2) {
       ctx.fillStyle = club.grass[mown(club, i, j) ? 0 : 1]
@@ -88,9 +96,9 @@ function drawPitch(ctx: CanvasRenderingContext2D, club: Club) {
 }
 
 function drawGoal(ctx: CanvasRenderingContext2D, right: boolean) {
-  const top = Math.round(PITCH.y + PITCH.h * 0.44)
+  const top = Math.round(PITCH.h * 0.44)
   const height = Math.round(PITCH.h * 0.12)
-  const left = right ? PITCH.x + PITCH.w + 1 : PITCH.x - 9
+  const left = right ? PITCH.w + 1 : -9
   ctx.fillStyle = 'rgba(244,241,228,.4)'
   for (let i = 0; i < 9; i++) for (let j = 0; j < height; j++) if (i % 3 === 0 || j % 3 === 0) ctx.fillRect(left + i, top + j, 1, 1)
   ctx.fillStyle = '#ffffff'
@@ -101,160 +109,89 @@ function drawGoal(ctx: CanvasRenderingContext2D, right: boolean) {
 
 // --- stands ----------------------------------------------------------------
 
-interface Fan { x: number; y: number; shirt: string; face: string; phase: number; home: boolean }
+interface Fan { x: number; y: number; shirt: string; face: string; home: boolean }
 
-function seats(home: Club, away: TeamLook, homeLook: TeamLook): Fan[] {
+function seats(frame: Frame, home: Club, looks: Record<Side, TeamLook>): Fan[] {
   const fans: Fan[] = []
-  const add = (x0: number, x1: number, y0: number, y1: number, where: 'top' | 'side' | 'bottom') => {
-    let row = 0
-    for (let y = y0; y + 5 <= y1; y += 5, row++)
-      for (let x = x0 + (row % 2) * 2; x + 4 <= x1; x += 5) {
-        const n = x * 13 + y * 57
-        if (hash(n) < 0.06) continue   // an empty seat here and there
-        const visitors = where === 'top' && x > WIDTH - 96
-        const pickColor = hash(n + 5)
-        const colors = visitors
-          ? [away.kit.body, away.kit.body, away.kit.second ?? away.kit.shorts, away.kit.trim]
-          : [homeLook.kit.body, home.main, home.second, homeLook.kit.body, '#4a5068']
-        fans.push({ x, y, shirt: colors[Math.floor(pickColor * colors.length)], face: FACES[Math.floor(hash(n + 9) * FACES.length)], phase: Math.floor(hash(n + 3) * 4), home: !visitors })
-      }
-  }
-  add(1, WIDTH - 1, ROOF + 3, 38, 'top')
-  add(1, 28, 44, 274, 'side')
-  add(WIDTH - 28, WIDTH - 1, 44, 274, 'side')
-  add(1, WIDTH - 1, 274, HEIGHT, 'bottom')
+  const inside = { x: APRON + 8 + SIDE_BOARD, y: APRON + BOARD }
+  let row = 0
+  for (let y = -frame.top; y < PITCH.h + frame.bottom; y += 6, row++)
+    for (let x = -frame.left + (row % 2) * 3; x < PITCH.w + frame.right; x += 6) {
+      if (x > -inside.x - 5 && x < PITCH.w + inside.x && y > -inside.y - 6 && y < PITCH.h + inside.y) continue
+      const n = x * 13 + y * 57
+      if (hash(n) < 0.12) continue   // an empty seat here and there
+      const visitors = x > PITCH.w && y < PITCH.h * 0.3
+      const colors = visitors ? [looks.away.kit.body, looks.away.kit.trim] : [looks.home.kit.body, home.main, '#4a5068']
+      fans.push({ x, y, shirt: colors[Math.floor(hash(n + 5) * colors.length)], face: FACES[Math.floor(hash(n + 9) * FACES.length)], home: !visitors })
+    }
   return fans
 }
 
-function drawFans(ctx: CanvasRenderingContext2D, fans: Fan[], frame: number, cheering: 'home' | 'away' | null) {
-  for (const { x, y, shirt, face, phase, home } of fans) {
+/** Dark and still during play. After a goal the scoring side's supporters get up and catch a little light. */
+function drawFans(ctx: CanvasRenderingContext2D, fans: Fan[], cheering: Side | null, beat: number) {
+  fans.forEach(({ x, y, shirt, face, home }, i) => {
     const cheer = cheering !== null && home === (cheering === 'home')
-    const beat = (frame + phase) % 4
-    const up = cheer ? (beat % 2 ? 2 : 0) : beat === 0 ? 1 : 0
-    ctx.fillStyle = shirt
-    ctx.fillRect(x, y + 3 - up, 4, 3 + up)
-    ctx.fillStyle = face
-    ctx.fillRect(x + 1, y - up, 2, 3)
-    ctx.fillStyle = DARK
-    ctx.fillRect(x + 1, y - up, 2, 1)
-    if (cheer) { ctx.fillStyle = face; ctx.fillRect(x, y - up, 1, 3); ctx.fillRect(x + 3, y - up, 1, 3) }
-  }
-}
-
-function drawRoof(ctx: CanvasRenderingContext2D, club: Club) {
-  ctx.fillStyle = '#2a2d44'
-  ctx.fillRect(0, 0, WIDTH, ROOF)
-  ctx.fillStyle = '#8b92a8'
-  const tooth = (x: number, height: number) => ctx.fillRect(x, ROOF - 1 - height, 2, height + 1)
-  for (let x = 0; x < WIDTH; x += 2) {
-    const c = x - WIDTH / 2
-    if (club.roof === 'arch') tooth(x, Math.max(0, Math.round(6 - (c / 100) ** 2)))
-    else if (club.roof === 'saw') tooth(x, Math.floor((x % 28) / 5))
-    else if (club.roof === 'gable') tooth(x, Math.max(0, 6 - Math.floor(Math.abs(c % 160 > 80 ? 160 - (c % 160) : c % 160) / 8)))
-    else if (club.roof === 'truss' && x % 10 < 6) tooth(x, x % 20 < 10 ? 4 : 2)
-    else if (club.roof === 'mast') tooth(x, x % 60 < 3 ? 6 : 1)
-  }
-  ctx.fillStyle = club.main
-  ctx.fillRect(0, ROOF - 1, WIDTH, 2)
-  ctx.fillStyle = club.second
-  ctx.fillRect(0, ROOF + 1, WIDTH, 1)
-}
-
-function sign(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, back: string, front: string) {
-  const width = textWidth(text) + 6
-  const left = Math.round(x - width / 2)
-  ctx.fillStyle = DARK
-  ctx.fillRect(left - 1, y - 1, width + 2, 11)
-  ctx.fillStyle = back
-  ctx.fillRect(left, y, width, 9)
-  drawText(ctx, text, left + 3, y + 2, front)
-}
-
-function plaque(ctx: CanvasRenderingContext2D, team: string, x: number, y: number) {
-  const club = CLUBS[team]
-  ctx.fillStyle = DARK
-  ctx.fillRect(x - 1, y - 1, 24, 24)
-  ctx.fillStyle = club.second
-  ctx.fillRect(x, y, 22, 22)
-  ctx.fillStyle = club.main
-  ctx.fillRect(x + 1, y + 1, 20, 20)
-  ctx.fillStyle = '#e8e2cc'   // every emblem reads on this, whatever the club colour
-  ctx.fillRect(x + 2, y + 2, 18, 18)
-  ctx.drawImage(emblemSprite(team), x + 3, y + 3)
+    const up = cheer && (i + beat) % 2 ? 1 : 0
+    ctx.fillStyle = mix(shirt, SHADE, cheer ? 0.55 : 0.85)
+    ctx.fillRect(x, y + 3 - up, 4, 2 + up)
+    ctx.fillStyle = mix(face, SHADE, cheer ? 0.5 : 0.8)
+    ctx.fillRect(x + 1, y + 1 - up, 2, 2)
+  })
 }
 
 // --- the scene -------------------------------------------------------------
 
 export interface View {
   t: number              // match time
-  clock: number          // real seconds, for crowd and flags
+  clock: number          // real seconds, for running legs and flags
   mood: Side | null      // who is celebrating
   carded: Player | null
   still: boolean         // reduced motion
 }
 
 export class Scene {
-  private ground: HTMLCanvasElement
-  private crowd: Record<'calm' | Side, HTMLCanvasElement[]>
+  private frame: Frame = { left: 0, top: 0, right: 0, bottom: 0 }
+  private ground!: Record<'calm' | Side, HTMLCanvasElement[]>
   private club: Club
 
-  constructor(private choreography: Choreography, private home: string, away: string, stadium: string,
-              private looks: Record<Side, TeamLook>) {
-    const club = (this.club = CLUBS[home])
-    const [ground, ctx] = layer()
-    this.ground = ground
-    ctx.fillStyle = '#343850'
-    ctx.fillRect(0, 0, WIDTH, HEIGHT)
-    for (let y = ROOF + 2; y < 38; y += 5) { ctx.fillStyle = y % 2 ? club.main : '#3c4160'; ctx.fillRect(0, y, WIDTH, 5) }
-    drawPitch(ctx, club)
-    this.boards(ctx, stadium)
-    const fans = seats(club, looks.away, looks.home)
-    const paint = (cheering: Side | null) => [0, 1, 2, 3].map(frame => {
-      const [c, g] = layer()
-      drawFans(g, fans, frame, cheering)
-      drawRoof(g, club)
-      this.dressing(g, away)
+  constructor(private choreography: Choreography, private home: string, private stadium: string, private looks: Record<Side, TeamLook>) {
+    this.club = CLUBS[home]
+  }
+
+  /** Redraws everything that does not move, for a new window size. */
+  resize(frame: Frame) {
+    this.frame = frame
+    const { width, height } = sizeOf(frame)
+    const fans = seats(frame, this.club, this.looks)
+    const paint = (cheering: Side | null, beat = 0) => {
+      const [c, ctx] = layer(frame)
+      ctx.fillStyle = SHADE
+      ctx.fillRect(-frame.left, -frame.top, width, height)
+      drawFans(ctx, fans, cheering, beat)
+      this.boards(ctx)
+      drawPitch(ctx, this.club)
       return c
-    })
-    this.crowd = { calm: paint(null), home: paint('home'), away: paint('away') }
-  }
-
-  private boards(ctx: CanvasRenderingContext2D, stadium: string) {
-    const { main, second, text } = this.club
-    ctx.fillStyle = DARK
-    ctx.fillRect(28, 37, WIDTH - 56, 10)
-    ctx.fillRect(27, 37, 7, 236)
-    ctx.fillRect(WIDTH - 34, 37, 7, 236)
-    ctx.fillRect(27, 263, WIDTH - 54, 11)
-    ctx.fillStyle = main
-    ctx.fillRect(29, 38, WIDTH - 58, 8)
-    for (const x of [28, WIDTH - 33]) for (let y = 48; y < 262; y += 16) {
-      ctx.fillStyle = (y / 16) % 2 < 1 ? main : second
-      ctx.fillRect(x, y, 5, 15)
     }
-    const names = [plain(stadium), ...this.club.banners.slice(0, 1), plain(stadium)]
-    names.forEach((name, i) => drawText(ctx, name, 29 + ((i + 0.5) * (WIDTH - 58)) / 3 - textWidth(name) / 2, 40, text))
+    this.ground = { calm: [paint(null)], home: [paint('home'), paint('home', 1)], away: [paint('away'), paint('away', 1)] }
   }
 
-  /** Banners, club emblem and flags: what tells you whose ground this is. */
-  private dressing(ctx: CanvasRenderingContext2D, away: string) {
-    const { main, second, text, banners } = this.club
-    plaque(ctx, this.home, WIDTH / 2 - 11, 12)
-    sign(ctx, banners[1], 132, 20, main, text)
-    sign(ctx, banners[2], 330, 20, second, second === '#f4f1e4' || second === '#f9cb3a' || second === '#fbd43c' || second === '#f6e27a' || second === '#a6cdf0' ? DARK : '#ffffff')
-    plaque(ctx, this.home, 3, 143)
-    plaque(ctx, this.home, WIDTH - 25, 143)
-    sign(ctx, CLUBS[away].banners[0], WIDTH - 46, 27, CLUBS[away].main, CLUBS[away].text)
+  private boards(ctx: CanvasRenderingContext2D) {
+    const [x, y] = [APRON + 8 + SIDE_BOARD, APRON + BOARD]
+    ctx.fillStyle = DARK
+    ctx.fillRect(-x, -y, PITCH.w + 2 * x, PITCH.h + 2 * y)
+    ctx.fillStyle = mix(this.club.main, SHADE, 0.7)
+    ctx.fillRect(-x + 1, -y + 1, PITCH.w + 2 * x - 2, PITCH.h + 2 * y - 2)
+    const name = plain(this.stadium)
+    drawText(ctx, name, (PITCH.w - textWidth(name)) / 2, -y + 2, '#c9cddd')
   }
 
   draw(ctx: CanvasRenderingContext2D, view: View) {
     const { t, clock, still } = view
+    const { left: frameLeft, top: frameTop } = this.frame
+    ctx.setTransform(1, 0, 0, 1, frameLeft, frameTop)
     ctx.imageSmoothingEnabled = false
-    ctx.drawImage(this.ground, 0, 0)
-    const beat = still ? 0 : Math.floor(clock * (view.mood ? 7 : 2.2)) % 4
-    ctx.drawImage(this.crowd[view.mood ?? 'calm'][beat], 0, 0)
-    this.liveBoard(ctx, still ? 0 : clock)
-    if (!still) this.flags(ctx, clock, view.mood)
+    const grounds = this.ground[view.mood ?? 'calm']
+    ctx.drawImage(grounds[still ? 0 : Math.floor(clock * 4) % grounds.length], -frameLeft, -frameTop)
     this.cornerFlags(ctx, still ? 0 : clock)
 
     const actors = this.choreography.actors(t)
@@ -264,24 +201,15 @@ export class Scene {
     drawGoal(ctx, true)
     actors.sort((a, b) => a.v - b.v)
     const spot = toScreen(ball)
-    let ballDrawn = false
     const drawBall = () => {
-      ballDrawn = true
       const x = Math.round(spot.x)
       const y = Math.round(spot.y)
-      ctx.fillStyle = 'rgba(10,20,20,.35)'
-      ctx.fillRect(x - 1, y, 4, 2)
-      const top = y - 3 - Math.round(ball.height)
-      ctx.fillStyle = DARK
-      ctx.fillRect(x - 2, top, 5, 3); ctx.fillRect(x - 1, top - 1, 3, 5)
-      ctx.fillStyle = '#ffffff'
-      ctx.fillRect(x - 1, top, 3, 3)
-      ctx.fillStyle = '#8b92a8'
-      ctx.fillRect(x + (Math.floor(ball.u * 2) % 3) - 1, top + 1, 1, 1)
+      ctx.fillStyle = 'rgba(10,20,20,.4)'
+      ctx.fillRect(x - 4, y, 9, 2)
+      ctx.drawImage(ballSprite(Math.floor((ball.u + ball.v) * 1.5)), x - BALL / 2 + 0.5, y - BALL + 2 - Math.round(ball.height))
     }
     let tag: (() => void) | null = null
     for (const actor of actors) {
-      if (!ballDrawn && actor.v > ball.v + 0.4) drawBall()
       const look = this.looks[actor.side]
       const keeper = actor.player.position === 'GK'
       const { x, y } = toScreen(actor)
@@ -304,8 +232,8 @@ export class Scene {
       if (withBall) tag = () => {
         const name = plain(shortName(actor.player.display_name))
         const width = textWidth(name) + 4
-        const x0 = Math.max(2, Math.min(WIDTH - width - 2, Math.round(x - width / 2)))
-        const y0 = Math.min(HEIGHT - 11, Math.round(y) + 3)
+        const x0 = Math.round(x - width / 2)
+        const y0 = Math.round(y) + 3
         ctx.fillStyle = DARK
         ctx.fillRect(x0, y0, width, 9)
         ctx.fillStyle = CLUBS[actor.side === 'home' ? this.home : this.awayId]?.main ?? '#fff'
@@ -315,40 +243,12 @@ export class Scene {
         ctx.fillRect(left + 5, top - 5, 5, 1); ctx.fillRect(left + 6, top - 4, 3, 1); ctx.fillRect(left + 7, top - 3, 1, 1)
       }
     }
-    if (!ballDrawn) drawBall()
+    drawBall()   // in front of everybody, so it is never lost in a crowd of players
     tag?.()
     if (view.mood && !still) this.confetti(ctx, clock, view.mood)
   }
 
   private get awayId() { return this.choreography.awayId }
-
-  /** The near-side board scrolls like an LED strip. */
-  private liveBoard(ctx: CanvasRenderingContext2D, clock: number) {
-    const message = `${this.club.banners.join('  -  ')}  -  INSIDE THE GAME  -  SIMULATED MATCH  -  `
-    const width = textWidth(message) + 1
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(28, 264, WIDTH - 56, 9)
-    ctx.clip()
-    ctx.fillStyle = DARK
-    ctx.fillRect(28, 264, WIDTH - 56, 9)
-    for (let x = 28 - (Math.floor(clock * 14) % width); x < WIDTH; x += width) drawText(ctx, message, x, 266, '#f9cb3a')
-    ctx.restore()
-  }
-
-  private flags(ctx: CanvasRenderingContext2D, clock: number, mood: Side | null) {
-    const { main, second } = this.club
-    const speed = mood === 'home' ? 9 : 4
-    for (const [i, x] of [40, 86, 186, 282, 372].entries()) {
-      ctx.fillStyle = '#d9d4c0'
-      ctx.fillRect(x, 17, 1, 17)
-      for (let c = 0; c < 13; c++) {
-        const wave = Math.round(Math.sin(clock * speed + c * 0.7 + i) * 1.4)
-        ctx.fillStyle = Math.floor(c / 4) % 2 ? second : main
-        ctx.fillRect(x + 1 + c, 17 + wave, 1, 8)
-      }
-    }
-  }
 
   private cornerFlags(ctx: CanvasRenderingContext2D, clock: number) {
     for (const u of [0, 100]) for (const v of [0, 100]) {
@@ -366,9 +266,9 @@ export class Scene {
   private confetti(ctx: CanvasRenderingContext2D, clock: number, side: Side) {
     const kit = this.looks[side].kit
     const colors = [kit.body, kit.second ?? kit.trim, '#f9cb3a', '#f4f1e4']
-    for (let n = 0; n < 130; n++) {
-      const y = (hash(n) * HEIGHT + clock * (38 + hash(n + 50) * 40)) % HEIGHT
-      const x = hash(n + 200) * WIDTH + Math.sin(clock * 3 + n) * 5
+    for (let n = 0; n < 60; n++) {
+      const y = (hash(n) * PITCH.h + clock * (38 + hash(n + 50) * 40)) % PITCH.h
+      const x = hash(n + 200) * PITCH.w + Math.sin(clock * 3 + n) * 5
       ctx.fillStyle = colors[n % colors.length]
       ctx.fillRect(Math.round(x), Math.round(y), 2, n % 3 ? 2 : 3)
     }

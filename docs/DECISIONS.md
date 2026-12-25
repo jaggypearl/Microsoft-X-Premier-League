@@ -305,3 +305,10 @@ Append new decisions at the bottom. Format: context, decision, alternatives, rat
 - **Off-ball players:** all 22 are shown, with a visible note that positions away from the ball are approximate. Owner's choice.
 - **Kits:** redrawn from published 2026/27 designs. No crests, sponsors or maker's marks; our own emblems instead. Unconfirmed goalkeeper colours are marked on screen.
 - **Phases:** the website became Phase 6. Audience modes, the former Phase 6, belong to Phase 5; live delivery is Phase 7.
+
+## D-043 · 2026-12-23 · Hand-picked line-ups
+
+- **Decision:** `generate_match` takes optional line-ups. The automatic ones are still drawn first, so a seed keeps its match when nothing is changed, and the featured match keeps its recording. A changed line-up gets its own match ID.
+- **Positions:** starters must fit the formation by registered position, because the simulator weighs actions by it. There is no "out of position".
+- **Contract:** match documents are unchanged. They already hold both line-ups, but a match with chosen line-ups cannot be rebuilt from its seed alone.
+- **Reconsider when:** players may choose substitutions during a match; that needs a simulation that runs in step with playback (live delivery, Phase 7).

@@ -1,12 +1,14 @@
 """Pick a starting XI and bench from a club roster.
 
 V1 is deliberately simple: players are drawn at random *within* the position
-slots of a common formation. It does not try to predict real line-ups.
+slots of a common formation. It does not try to predict real line-ups. A caller
+can also name the line-up itself with a ``LineupChoice``.
 """
 
 from __future__ import annotations
 
 import random
+from dataclasses import dataclass
 
 from app.models.match import LineupPlayer, TeamSheet
 from app.models.roster import Player, Position, TeamRoster
@@ -17,6 +19,21 @@ FORMATIONS: dict[str, dict[Position, int]] = {
     "4-3-3": {Position.DEF: 4, Position.MID: 3, Position.FWD: 3},
     "4-2-3-1": {Position.DEF: 4, Position.MID: 5, Position.FWD: 1},
 }
+
+POSITION_ORDER = {Position.GK: 0, Position.DEF: 1, Position.MID: 2, Position.FWD: 3}
+
+
+class LineupError(ValueError):
+    """A hand-picked line-up that cannot play; the message is safe to show."""
+
+
+@dataclass(frozen=True)
+class LineupChoice:
+    """A line-up picked by hand. Within a position, players stand in the order given."""
+
+    formation: str
+    starting_xi: tuple[str, ...]
+    bench: tuple[str, ...]
 
 
 def selectable_players(roster: TeamRoster) -> list[Player]:
@@ -93,13 +110,37 @@ def build_team_sheet(roster: TeamRoster, rng: random.Random, formation: str | No
     rest = [p for p in leftovers if p.player_id not in bench_ids and p.position != Position.GK]
     bench += weighted_sample(rng, rest, config.BENCH_SIZE - len(bench))
 
-    position_order = {Position.GK: 0, Position.DEF: 1, Position.MID: 2, Position.FWD: 3}
-    sort_key = lambda p: (position_order[p.position], p.shirt_number or 100)  # noqa: E731
+    sort_key = lambda p: (POSITION_ORDER[p.position], p.shirt_number or 100)  # noqa: E731
+    return make_sheet(roster, formation, sorted(starters, key=sort_key), sorted(bench, key=sort_key))
+
+
+def build_chosen_sheet(roster: TeamRoster, choice: LineupChoice) -> TeamSheet:
+    """Turn a hand-picked line-up into a team sheet, or raise LineupError with a reason that can be shown."""
+    name = roster.club.short_name
+    if choice.formation not in FORMATIONS:
+        raise LineupError(f"{name}: unknown formation.")
+    ids = choice.starting_xi + choice.bench
+    if len(ids) != len(set(ids)):
+        raise LineupError(f"{name}: a player was picked twice.")
+    if len(choice.bench) > config.BENCH_SIZE:
+        raise LineupError(f"{name}: the bench has room for {config.BENCH_SIZE} players.")
+    squad = {p.player_id: p for p in selectable_players(roster)}
+    if any(player_id not in squad for player_id in ids):
+        raise LineupError(f"{name}: a picked player is not available.")
+    starters = [squad[player_id] for player_id in choice.starting_xi]
+    slots = {Position.GK: 1, **FORMATIONS[choice.formation]}
+    if any(len(by_position(starters, position)) != count for position, count in slots.items()):
+        raise LineupError(f"{name}: the starting eleven does not fit {choice.formation}.")
+    starters.sort(key=lambda p: POSITION_ORDER[p.position])  # stable: keeps the chosen order within a position
+    return make_sheet(roster, choice.formation, starters, [squad[player_id] for player_id in choice.bench])
+
+
+def make_sheet(roster: TeamRoster, formation: str, starters: list[Player], bench: list[Player]) -> TeamSheet:
     return TeamSheet(
         team_id=roster.club.team_id,
         name=roster.club.name,
         short_name=roster.club.short_name,
         formation=formation,
-        starting_xi=[to_lineup_player(p) for p in sorted(starters, key=sort_key)],
-        bench=[to_lineup_player(p) for p in sorted(bench, key=sort_key)],
+        starting_xi=[to_lineup_player(p) for p in starters],
+        bench=[to_lineup_player(p) for p in bench],
     )

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { CLUBS } from '../data/clubs'
 import { KITS } from '../data/kits'
 import { hash } from '../match/choreography'
+import { mix } from '../pixel/color'
 import { playerSprite } from '../pixel/sprites'
 import { reducedMotion } from './Pixels'
 
@@ -19,15 +20,14 @@ function WarmUp() {
       frame = requestAnimationFrame(draw)
       const clock = time / 1000
       for (let x = 0; x < W; x += 20) { ctx.fillStyle = (x / 20) % 2 ? '#378b3e' : '#3f9a46'; ctx.fillRect(x, 22, 20, H - 22) }
-      ctx.fillStyle = '#343850'
+      ctx.fillStyle = '#1c2036'
       ctx.fillRect(0, 0, W, 22)
       for (let x = 0; x < W; x += 5) for (let row = 0; row < 3; row++) {
         const n = x + row * 71
-        const up = Math.floor(clock * 3 + hash(n) * 4) % 4 === 0 ? 1 : 0
-        ctx.fillStyle = CLUBS[teams[Math.floor(hash(n + 2) * 20)]].main
-        ctx.fillRect(x, row * 6 + 5 - up, 4, 4)
-        ctx.fillStyle = ['#f0c9a0', '#a86f46', '#d9a06c'][n % 3]
-        ctx.fillRect(x + 1, row * 6 + 2 - up, 2, 3)
+        ctx.fillStyle = mix(CLUBS[teams[Math.floor(hash(n + 2) * 20)]].main, '#1c2036', 0.75)
+        ctx.fillRect(x, row * 6 + 5, 4, 4)
+        ctx.fillStyle = mix('#d9a06c', '#1c2036', 0.75)
+        ctx.fillRect(x + 1, row * 6 + 2, 2, 3)
       }
       ctx.fillStyle = '#e9f0dc'
       ctx.fillRect(0, 26, W, 1)

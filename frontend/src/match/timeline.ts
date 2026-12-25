@@ -60,11 +60,12 @@ export function minuteText(event: { period: number; minute: number }): string {
 
 export type Speed = 'auto' | number
 
-/** Auto: quick through ordinary play, close to real time around chances, quick again through restarts. */
-export function speedAt(timeline: Timeline, moments: number[], t: number, speed: Speed): number {
+/** Auto: quick through ordinary play, slow around chances and while substitutes come on, quick again through restarts. */
+export function speedAt(timeline: Timeline, moments: number[], changes: number[], t: number, speed: Speed): number {
   if (speed !== 'auto') return speed
   const near = moments.some(moment => t > moment - 9 && t < moment + 10)
   if (near) return 2.5
+  if (changes.some(change => t >= change && t < change + 14)) return 4
   const index = lastAt(timeline.events, t)
   const here = timeline.events[index]
   const next = timeline.events[index + 1]
@@ -74,3 +75,6 @@ export function speedAt(timeline: Timeline, moments: number[], t: number, speed:
 
 export const chanceTimes = (timeline: Timeline) =>
   timeline.events.filter(({ event }) => event.event_type === 'shot').map(({ t }) => t)
+/** When substitutes come on during play. Half-time changes happen out of sight. */
+export const changeTimes = (timeline: Timeline) =>
+  timeline.events.filter(({ event, t }) => event.event_type === 'substitution' && Math.abs(t - timeline.halfLength[0]) > 1).map(({ t }) => t)

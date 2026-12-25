@@ -10,6 +10,10 @@ export interface TeamsReply { teams: Team[]; demo: Fixture }
 export interface Player { player_id: string; display_name: string; shirt_number: number | null; position: 'GK' | 'DEF' | 'MID' | 'FWD' }
 export interface TeamSheet { team_id: string; name: string; short_name: string; formation: string; starting_xi: Player[]; bench: Player[] }
 
+export interface Lineup { formation: string; starting_xi: string[]; bench: string[] }
+export interface Squad { players: Player[]; lineup: Lineup }
+export interface Squads { formations: Record<string, Record<string, number>>; home: Squad; away: Squad }
+
 export interface Point { x: number; y: number }
 export interface MatchEvent {
   event_id: string

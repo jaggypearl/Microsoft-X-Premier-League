@@ -5,16 +5,18 @@ engines, so the website never calculates a score or a statistic itself.
 """
 
 import asyncio
+import random
 import re
 
 from app.analytics.engine import AnalyticsEngine
 from app.analytics.models import MatchAnalyticsSnapshot, TeamStatistics
 from app.commentary.models import CommentaryLine, CommentaryManifest
 from app.commentary.pipeline import build_manifest, load_recording, plan_document, render
-from app.models.match import MatchDocument
+from app.models.match import MatchDocument, TeamSheet
 from app.paths import COMMENTARY_DIR
 from app.rosters.loader import load_all_rosters
-from app.simulator.engine import generate_match
+from app.simulator.engine import automatic_sheets, generate_match
+from app.simulator.lineups import FORMATIONS, LineupChoice, LineupError, selectable_players, to_lineup_player
 from app.state.ingestion import MatchIngestor
 
 BUNDLE_VERSION = "1.0"
@@ -33,7 +35,7 @@ def list_teams() -> list[dict]:
             for c in sorted(clubs, key=lambda c: c.name)]
 
 
-def build_bundle(home: str, away: str, seed: int) -> dict:
+def check_fixture(home: str, away: str, seed: int) -> None:
     known = {team["team_id"] for team in list_teams()}
     if home not in known or away not in known:
         raise BundleError("Unknown team.")
@@ -41,7 +43,39 @@ def build_bundle(home: str, away: str, seed: int) -> dict:
         raise BundleError("Pick two different teams.")
     if not 1 <= seed <= MAX_SEED:
         raise BundleError(f"The match code must be between 1 and {MAX_SEED}.")
-    document = make_match(home, away, seed)
+
+
+def list_squads(home: str, away: str, seed: int) -> dict:
+    """Everyone who can be picked, and the line-ups this match gets if nobody changes them."""
+    check_fixture(home, away, seed)
+    rosters = load_all_rosters()
+    sheets = automatic_sheets(random.Random(seed), rosters, *drawn_or_named(home, away, seed))
+    return {
+        "formations": {name: {position.value: count for position, count in slots.items()} for name, slots in FORMATIONS.items()},
+        **{side: {
+            "players": [to_lineup_player(p).model_dump(mode="json") for p in selectable_players(rosters[sheet.team_id])],
+            "lineup": {"formation": sheet.formation, "starting_xi": [p.player_id for p in sheet.starting_xi],
+                       "bench": [p.player_id for p in sheet.bench]},
+        } for side, sheet in zip(("home", "away"), sheets)},
+    }
+
+
+def parse_lineup(text: str) -> LineupChoice:
+    """``4-3-3;pl_1,pl_2,...;pl_12,...``: formation, starting eleven, bench."""
+    try:
+        formation, starters, bench = text.split(";")
+    except ValueError:
+        raise BundleError("The line-up could not be read.") from None
+    return LineupChoice(formation, tuple(starters.split(",")), tuple(bench.split(",")) if bench else ())
+
+
+def build_bundle(home: str, away: str, seed: int, home_lineup: str | None = None, away_lineup: str | None = None) -> dict:
+    check_fixture(home, away, seed)
+    lineups = {team: parse_lineup(text) for team, text in ((home, home_lineup), (away, away_lineup)) if text}
+    try:
+        document = make_match(home, away, seed, lineups)
+    except LineupError as error:
+        raise BundleError(str(error)) from error
     manifest, lines = commentary_for(document)
     metadata = document.metadata.model_dump(mode="json")
     # The result stays out, so nothing on the page can give it away before full time.
@@ -58,14 +92,19 @@ def build_bundle(home: str, away: str, seed: int) -> dict:
     }
 
 
-def make_match(home: str, away: str, seed: int) -> MatchDocument:
+def drawn_or_named(home: str, away: str, seed: int) -> tuple[str | None, str | None]:
     """The demo was recorded from a random fixture. Choosing the same teams by hand uses the seed differently
     and gives another match under the same ID, so the demo has to be rebuilt the way it was made."""
     if {"home": home, "away": away, "seed": seed} == DEMO:
-        document = generate_match(seed=seed)
-        if is_demo(document):
-            return document
-    return generate_match(seed=seed, home=home, away=away)
+        sheets: tuple[TeamSheet, TeamSheet] = automatic_sheets(random.Random(seed), load_all_rosters(), None, None)
+        if tuple(sheet.team_id for sheet in sheets) == (home, away):
+            return None, None
+    return home, away
+
+
+def make_match(home: str, away: str, seed: int, lineups: dict[str, LineupChoice] | None = None) -> MatchDocument:
+    named_home, named_away = drawn_or_named(home, away, seed)
+    return generate_match(seed=seed, home=named_home, away=named_away, lineups=lineups)
 
 
 def commentary_for(document: MatchDocument) -> tuple[CommentaryManifest, dict[str, list[CommentaryLine]]]:

@@ -66,9 +66,9 @@ export function KitRoom({ teams, fixture, demo, setFixture, choices, setChoices,
         <label className="code">Match code
           <input type="number" min={1} max={2147483647} value={fixture.seed || ''} aria-describedby="code-help"
             onChange={e => setFixture({ ...fixture, seed: Math.min(2147483647, Math.max(0, Math.floor(Number(e.target.value)))) })} />
-          <span id="code-help" className="small">{featured ? 'Featured match' : 'Same clubs and code, same match'}</span>
+          <span id="code-help" className="small">{featured ? 'Featured match' : 'Same clubs, line-ups and code, same match'}</span>
         </label>
-        <button className="button main" onClick={onDone} disabled={!fixture.seed}>To the tunnel</button>
+        <button className="button main" onClick={onDone} disabled={!fixture.seed}>Choose line-ups</button>
       </footer>
     </main>
   )

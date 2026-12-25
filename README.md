@@ -2,7 +2,7 @@
 
 Microsoft × Premier League hackathon project: an interactive football-match experience that will turn a live event feed into match state, analytics and AI-assisted explanations.
 
-> **Current status: Phase 6 - 8-bit match website.** Pick two clubs and their kits, then watch the simulated match with commentary in three modes. It runs on your own computer. Live delivery, deployment and voice playback remain planned (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
+> **Current status: Phase 6 - 8-bit match website.** Pick two clubs, their kits and line-ups, then watch the simulated match with commentary in three modes. It runs on your own computer. Live delivery, deployment and voice playback remain planned (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).
 
 **Every match produced by this code is fictional.** Club and player names come from the official 2026/27 Premier League squad lists, but all events, statistics and results are randomly generated. Each match file says so in `metadata.data_origin = "synthetic"` and `metadata.disclaimer`.
 
@@ -28,9 +28,12 @@ npm --prefix frontend run build        # once, and after every change in fronten
 python -m app.web --open               # http://127.0.0.1:8000, on this computer only
 ```
 
-- **New match** simulates any two clubs in a few seconds, free and offline. Its commentary uses built-in phrases.
-- **Featured: Hull v Brentford** plays the AI-written commentary if `data/generated/commentary/demo_seed7` exists. That folder is not in Git, so a fresh clone falls back to built-in phrases.
-- The same clubs and **match code** always give the same match.
+- **New match** simulates any two clubs in a few seconds, free and offline. Its commentary is written by fixed rules, not by AI.
+- **Featured: Hull v Brentford** plays the AI-written commentary if `data/generated/commentary/demo_seed7` exists. That folder is not in Git, so a fresh clone falls back to the rule-based text.
+- **Line-ups**: choose the formation (4-3-3 or 4-2-3-1), swap starters, bench and reserves. Starters swap within their own position. The suggested line-ups are drawn at random, not predictions. A rematch keeps your choice.
+- **Substitutions** are made automatically from the bench you chose, 2 to 5 per team, and shown on screen as they happen.
+- During the match, home information is on the left and away on the right: Stats, Line-ups or Events. Press the active one again to hide it.
+- The same clubs, line-ups and **match code** always give the same match.
 - Keys: `Space` play/pause, arrows 30 seconds back/forward, `N` next chance, `M` sound.
 - While changing the website: keep `python -m app.web` running and use `npm --prefix frontend run dev`. Tests: `npm --prefix frontend test`.
 

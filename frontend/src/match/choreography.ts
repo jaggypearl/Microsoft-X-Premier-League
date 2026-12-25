@@ -32,7 +32,8 @@ const LANES: Record<string, Partial<Record<Player['position'], [number, number][
   '4-2-3-1': { DEF: [[2, 13], [-2, 38], [-2, 62], [2, 87]], MID: [[-9, 37], [-9, 63], [9, 18], [7, 50], [9, 82]], FWD: [[3, 50]] },
 }
 
-function lanesFor(formation: string, line: Player['position'], count: number): [number, number][] {
+/** [depth, lane] for each player of a line: lane 0-100 runs from the team's left to its right. */
+export function lanesFor(formation: string, line: Player['position'], count: number): [number, number][] {
   const known = LANES[formation]?.[line]
   if (known?.length === count) return known
   return Array.from({ length: count }, (_, i) => [0, ((i + 1) * 100) / (count + 1)])

@@ -342,6 +342,17 @@ Little is served from Azure's prompt cache, because the shared prefix is close t
 - [x] Tests: ball and player at every pass and shot, 22 players at all times, no jumps, no early lines, suggested kits never clash in all 380 fixtures
 - [ ] 22 of 60 goalkeeper colours could not be confirmed (marked `*` on screen)
 
+### Owner feedback, round 1 (2026-12-23)
+
+- [x] The pitch fills the window; scoreboard, statistics and commentary lie over the dark stands around it
+- [x] Crowd dimmed and still during play; flags, banners, roof and scrolling board removed
+- [x] Commentary at the bottom; home information left, away right; compact TV-style scoreboard top left
+- [x] "Built-in phrases" notes removed. AI-written commentary is still labelled
+- [x] Line-ups: formation, starters and bench for both clubs, checked again by the server
+- [x] Substitutions already existed but flashed past; automatic speed now slows down for them and a notice stays 4.5 seconds
+- [x] Larger ball in the colours of the 2026 World Cup ball
+- [ ] Choosing substitutions during the match: not possible, because the whole match is simulated before kick-off
+
 ## Recommended next task (not started)
 
 **Owner review of the website**, then Phase 7 (live delivery) or, with approval for the cost, AI commentary recordings for more matches.

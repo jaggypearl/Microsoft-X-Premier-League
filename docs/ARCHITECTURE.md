@@ -342,10 +342,10 @@ delivered, as fallback text marked `source: "fallback"` with the reason in `veri
 
 ```text
 backend/app/web/       bundle.py  simulator + analytics + commentary -> one match bundle (no football logic of its own)
-                       server.py  standard-library server, 127.0.0.1 only: /api/teams, /api/match, built page
+                       server.py  standard-library server, 127.0.0.1 only: /api/teams, /api/squads, /api/match, built page
 frontend/src/
 ├── data/              clubs (grounds), kits, emblems: plain data, one entry per club
-├── match/             timeline (clock, speed), choreography (events -> positions), choices (kit suggestions)
+├── match/             timeline (clock, speed), choreography (events -> positions), choices (kit suggestions), lineup (swaps, formations)
 ├── pixel/             drawing: font, kit patterns, player sprites, stadium scene
 ├── screens/           title, club choice, kit room, line-ups, match, commentary, statistics
 └── audio.ts           generated sound effects
